@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.runtime.*
@@ -90,7 +91,19 @@ import ru.monica.wear.sync.OtpTransfer
             item { WearAction(words("放弃本批导入", "Discard import"),icon=Icons.Rounded.Close,tone=WearActionTone.Error) { pending=emptyList() } }
         }
         if(state.vault.authenticators.isNotEmpty()) {
-            item { WearPillNote(words("选择要备份的验证码（最多 256 条）", "Select codes to back up (up to 256)"),icon=Icons.Rounded.FileDownload) }
+            item { WearPillNote(words("备份导出（已选 ${selected.size} / 最多 256）", "Export backup (${selected.size} selected / max 256)"),icon=Icons.Rounded.FileDownload) }
+            item { WearAction(words("导出所选验证码", "Export selected codes"),selected.size.toString(),enabled=selected.isNotEmpty(),primary=true,icon=Icons.Rounded.FileDownload,iconShape=MaterialShapes.Clover4Leaf) {
+                val entries=state.vault.authenticators.filter { it.id in selected }.map { it.copy(favorite=state.isFavorite(it)) }
+                actions.ask(words("导出明文密钥？", "Export plaintext secrets?"),words("JSON 包含永久密钥、PIN 和备注，仅保存到可信位置。", "The JSON contains permanent secrets, PINs and notes. Save only to a trusted location.")) {
+                    exportPayload=withContext(Dispatchers.Default) { OtpTransfer.encode(entries) }
+                    try { app.beginDocumentInteraction(); export.launch("monica-wear-codes.json") }
+                    catch(_: android.content.ActivityNotFoundException) { app.endDocumentInteraction(); exportPayload=null; actions.message=words("此手表没有文件保存器。可在验证码详情显示密钥二维码，或在 Android 端备份。", "No file provider. Use a code's transfer QR or back up on Android.") }
+                }
+            } }
+            item { WearAction(words("全选 / 清空", "Select all / clear"),icon=Icons.Rounded.SelectAll,iconShape=MaterialShapes.Cookie4Sided) {
+                val allIds=state.vault.authenticators.take(256).map { it.id }.toSet()
+                selected=if(selected.size==allIds.size) emptySet() else allIds
+            } }
             items(state.vault.authenticators,key={"export:${it.id}"}) { entry ->
                 val checked = entry.id in selected
                 WearAction(
@@ -104,14 +117,6 @@ import ru.monica.wear.sync.OtpTransfer
                     else if(selected.size<256) selected=selected+entry.id
                 }
             }
-            item { WearAction(words("导出所选验证码", "Export selected codes"),selected.size.toString(),enabled=selected.isNotEmpty(),icon=Icons.Rounded.FileDownload,iconShape=MaterialShapes.Clover4Leaf) {
-                val entries=state.vault.authenticators.filter { it.id in selected }.map { it.copy(favorite=state.isFavorite(it)) }
-                actions.ask(words("导出明文密钥？", "Export plaintext secrets?"),words("JSON 包含永久密钥、PIN 和备注，仅保存到可信位置。", "The JSON contains permanent secrets, PINs and notes. Save only to a trusted location.")) {
-                    exportPayload=withContext(Dispatchers.Default) { OtpTransfer.encode(entries) }
-                    try { app.beginDocumentInteraction(); export.launch("monica-wear-codes.json") }
-                    catch(_: android.content.ActivityNotFoundException) { app.endDocumentInteraction(); exportPayload=null; actions.message=words("此手表没有文件保存器。可在验证码详情显示密钥二维码，或在 Android 端备份。", "No file provider. Use a code's transfer QR or back up on Android.") }
-                }
-            } }
         }
     }
 }

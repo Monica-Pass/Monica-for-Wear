@@ -432,13 +432,6 @@ private fun syncErrorText(code: String): String = when (code) {
         headerIcon = Icons.Rounded.Settings,
         headerShape = MaterialShapes.Flower,
     ) {
-        item {
-            WearInfoCard(
-                text = words("退到后台后自动锁定。数据仅保存在本机加密存储中。","Automatically locks in the background. Data is encrypted locally."),
-                icon = Icons.Rounded.Shield,
-                polygon = MaterialShapes.Pentagon,
-            )
-        }
         // Customizable rotating dial shape picker (curated radially-symmetric official M3E shapes).
         item {
             WearAction(
@@ -608,6 +601,13 @@ private fun syncErrorText(code: String): String = when (code) {
         item { WearAction(words("恢复已隐藏的同步条目","Restore hidden synced entries"),state.excludedIds.size.toString(),icon=Icons.Rounded.Restore,iconShape=MaterialShapes.Clover4Leaf) { actions.run { repository.update { it.copy(excludedIds=emptySet()) }; actions.message=words("下次同步会重新接收。","Entries will be received again on the next sync.") } } }
         item { WearAction(words("锁定","Lock"),icon=Icons.Rounded.Lock,iconShape=MaterialShapes.Cookie12Sided) { lock() } }
         item { WearAction(words("清除本机数据","Clear local data"),icon=Icons.Rounded.DeleteForever,tone=WearActionTone.Error) { actions.ask(words("清除全部本机数据？","Clear all local data?"),words("删除手表上的验证码、Steam 账号、激活恢复资料和手机配对。手机数据不受影响。请先确认已有备份。","Removes codes, Steam accounts, enrollment recovery and paired phones from this watch. Phone data is unaffected. Check your backup first.")) { repository.clearLocalData(); lock() } } }
+        item {
+            WearInfoCard(
+                text = words("退到后台后自动锁定。数据仅保存在本机加密存储中。","Automatically locks in the background. Data is encrypted locally."),
+                icon = Icons.Rounded.Shield,
+                polygon = MaterialShapes.Pentagon,
+            )
+        }
         item {
             WearInfoCard(
                 text = "Monica Wear 1.0.0\n" + words("开源许可证：MIT，Android 协议来源见项目文档。", "MIT license. Android protocol sources documented in the project."),

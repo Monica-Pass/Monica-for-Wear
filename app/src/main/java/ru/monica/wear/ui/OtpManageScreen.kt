@@ -42,6 +42,39 @@ import ru.monica.wear.storage.WearRepository
         headerShape = MaterialShapes.Cookie6Sided,
     ) {
         item { WearPillNote(words("已选 ${selected.size} · 仅更改手表副本","${selected.size} selected · changes this watch"),icon=Icons.Rounded.Checklist) }
+        // Float batch actions right at the top as soon as anything is selected so users never scroll past long lists.
+        if (selected.isNotEmpty()) {
+            item(key = "__manage_top_dest__") {
+                WearFormField(
+                    label = words("目标文件夹", "Destination folder"),
+                    value = destination,
+                    placeholder = words("未分组", "Unfiled"),
+                    icon = Icons.Rounded.FolderOpen,
+                    iconShape = MaterialShapes.Arch,
+                ) {
+                    input(words("文件夹，留空移到未分组", "Folder; empty for unfiled"), destination, false) { value ->
+                        if (value.trim().length <= 256) destination = value.trim() else actions.message = words("文件夹名称过长。", "Folder name is too long.")
+                    }
+                }
+            }
+            item(key = "__manage_top_move__") {
+                WearAction(words("移动所选","Move selected"),words("已选 ${selected.size} 项","${selected.size} selected"),primary=true,icon=Icons.AutoMirrored.Rounded.DriveFileMove,iconShape=MaterialShapes.Arch) {
+                    val target=destination
+                    review(words("移动这些验证码？","Move these codes?"),words("目标：","Destination: ")+target.ifBlank { words("未分组","Unfiled") }) { current,ids -> OtpManagement.move(current,ids,target) }
+                }
+            }
+            for(value in listOf(true,false)) item(key = "__manage_top_fav_$value") {
+                WearAction(if(value) words("收藏所选","Favorite selected") else words("取消所选收藏","Unfavorite selected"),icon=if(value) Icons.Rounded.Star else Icons.Rounded.StarOutline,iconShape=MaterialShapes.Sunny) {
+                    review(if(value)words("收藏所选？","Favorite selected?") else words("取消收藏？","Unfavorite selected?"),"") { current,ids -> OtpManagement.favorite(current,ids,value) }
+                }
+            }
+            item(key = "__manage_top_delete__") {
+                WearAction(words("删除所选本机副本","Delete selected local copies"),icon=Icons.Rounded.DeleteOutline,tone=WearActionTone.Error) {
+                    review(words("删除所选验证码？","Delete selected codes?"),words("手机数据不受影响。同步项目将保持排除，直到在同步设置中恢复。","Phone data is unaffected. Synced items remain excluded until restored in sync settings.")) { current,ids -> OtpManagement.delete(current,ids) }
+                }
+            }
+        }
+        item { WearAction(words("全选本页 / 清空","Select results / clear"),icon=Icons.Rounded.SelectAll,iconShape=MaterialShapes.Cookie4Sided) { val ids=visible.map { it.id }.take(256).toSet(); selected=if(selected.containsAll(ids)) selected-ids else (selected+ids).take(256).toSet() } }
         item {
             WearSearchBar(
                 label = words("搜索", "Search"),
@@ -72,29 +105,5 @@ import ru.monica.wear.storage.WearRepository
                 if(checked) selected=selected-entry.id else if(selected.size<256) selected=selected+entry.id
             }
         }
-        item { WearAction(words("选择本页结果 / 清空","Select results / clear"),icon=Icons.Rounded.SelectAll,iconShape=MaterialShapes.Cookie4Sided) { val ids=visible.map { it.id }.take(256).toSet(); selected=if(selected.containsAll(ids)) selected-ids else (selected+ids).take(256).toSet() } }
-        item {
-            WearFormField(
-                label = words("目标文件夹", "Destination folder"),
-                value = destination,
-                placeholder = words("未分组", "Unfiled"),
-                icon = Icons.Rounded.FolderOpen,
-                iconShape = MaterialShapes.Arch,
-            ) {
-                input(words("文件夹，留空移到未分组", "Folder; empty for unfiled"), destination, false) { value ->
-                    if (value.trim().length <= 256) destination = value.trim() else actions.message = words("文件夹名称过长。", "Folder name is too long.")
-                }
-            }
-        }
-        item { WearAction(words("移动所选","Move selected"),enabled=selected.isNotEmpty(),primary=true,icon=Icons.AutoMirrored.Rounded.DriveFileMove,iconShape=MaterialShapes.Arch) {
-            val target=destination
-            review(words("移动这些验证码？","Move these codes?"),words("目标：","Destination: ")+target.ifBlank { words("未分组","Unfiled") }) { current,ids -> OtpManagement.move(current,ids,target) }
-        } }
-        for(value in listOf(true,false)) item { WearAction(if(value) words("收藏所选","Favorite selected") else words("取消所选收藏","Unfavorite selected"),enabled=selected.isNotEmpty(),icon=if(value) Icons.Rounded.Star else Icons.Rounded.StarOutline,iconShape=MaterialShapes.Sunny) {
-            review(if(value)words("收藏所选？","Favorite selected?") else words("取消收藏？","Unfavorite selected?"),"") { current,ids -> OtpManagement.favorite(current,ids,value) }
-        } }
-        item { WearAction(words("删除所选本机副本","Delete selected local copies"),enabled=selected.isNotEmpty(),icon=Icons.Rounded.DeleteOutline,tone=WearActionTone.Error) {
-            review(words("删除所选验证码？","Delete selected codes?"),words("手机数据不受影响。同步项目将保持排除，直到在同步设置中恢复。","Phone data is unaffected. Synced items remain excluded until restored in sync settings.")) { current,ids -> OtpManagement.delete(current,ids) }
-        } }
     }
 }

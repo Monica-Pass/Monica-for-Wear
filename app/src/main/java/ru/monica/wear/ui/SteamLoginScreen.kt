@@ -126,6 +126,32 @@ import ru.monica.wear.MonicaApplication
             }
         }
     }
+    LaunchedEffect(qrSession, qr, qrLoading) {
+        val sessionId = qrSession ?: return@LaunchedEffect
+        if (qr == null || qrLoading) return@LaunchedEffect
+        while (qrSession == sessionId && qr != null) {
+            kotlinx.coroutines.delay(3_000)
+            if (actions.busy || qrSession != sessionId || qr == null) continue
+            val polled = try {
+                withContext(Dispatchers.IO) { service.pollQrLoginSession(sessionId) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                continue
+            }
+            when (polled) {
+                is SteamLoginImportService.QrLoginResult.ChallengeRequired -> {
+                    if (polled.challengeUrl != qr) qr = polled.challengeUrl
+                }
+                is SteamLoginImportService.QrLoginResult.LoginChallengeRequired,
+                is SteamLoginImportService.QrLoginResult.ReadyForImport,
+                is SteamLoginImportService.QrLoginResult.Failure -> {
+                    receiveQr(polled)
+                    break
+                }
+            }
+        }
+    }
     LaunchedEffect(recoveryId,revision) {
         initializationFailed=false
         try {
@@ -198,8 +224,8 @@ import ru.monica.wear.MonicaApplication
         if(info.isNotBlank()) item { WearInfoCard(info,icon=Icons.Rounded.WarningAmber,polygon=MaterialShapes.SoftBurst,tone=WearActionTone.Error) }
         if(qr!=null) {
             item { PairingQr(requireNotNull(qr),words("Steam 登录授权二维码","Steam sign in authorization QR")) }
-            item { WearPillNote(words("用已登录 Steam 的手机扫描","Scan with a phone signed in to Steam"),icon=Icons.Rounded.QrCode2) }
-            item { WearAction(words("检查登录结果","Check sign in"),primary=true,icon=Icons.Rounded.CheckCircle,iconShape=MaterialShapes.Sunny,tone=WearActionTone.Tertiary) { actions.run(cancellable = true, onCancel = { service.cancelActiveRequests() }) { receiveQr(service.pollQrLoginSession(requireNotNull(qrSession))) } } }
+            item { WearPillNote(words("手机 Steam 扫码 · 自动检测登录","Scan with Steam app · auto-detecting"),icon=Icons.Rounded.QrCode2) }
+            item { WearAction(words("立即检查登录","Check sign in"),primary=true,icon=Icons.Rounded.CheckCircle,iconShape=MaterialShapes.Sunny,tone=WearActionTone.Tertiary) { actions.run(cancellable = true, onCancel = { service.cancelActiveRequests() }) { receiveQr(service.pollQrLoginSession(requireNotNull(qrSession))) } } }
             item { WearAction(words("刷新二维码","Refresh QR"),icon=Icons.Rounded.Refresh,iconShape=MaterialShapes.Diamond) { startQrGeneration() } }
             item { WearAction(words("取消并返回","Cancel & back"),icon=Icons.Rounded.Close,iconShape=MaterialShapes.Cookie4Sided) { cancelQrFlow() } }
         } else if(challenge!=null) {

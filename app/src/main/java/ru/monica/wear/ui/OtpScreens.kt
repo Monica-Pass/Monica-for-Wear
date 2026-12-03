@@ -17,6 +17,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Key
@@ -110,6 +112,7 @@ private sealed interface DialItem {
     var favoriteOnly by remember { mutableStateOf(false) }
     var folder by remember { mutableStateOf("") }
     var type by remember { mutableStateOf<OtpType?>(null) }
+    var showMoreFilters by remember { mutableStateOf(false) }
     val input = rememberWatchInput()
     val now = rememberSeconds(state.timeOffset)
     val folders = (state.vault.authenticators.map { it.folder } + state.vault.steamAccounts.map { it.watchFolder })
@@ -186,6 +189,23 @@ private sealed interface DialItem {
                     }
                 }
             }
+            if (query.isNotBlank()) {
+                item(key = "__otp_active_query__") {
+                    WearSearchBar(
+                        label = words("搜索", "Search"),
+                        query = query,
+                        onClear = { query = "" },
+                    ) { input(words("名称或账号", "Name or account"), query, false) { query = it } }
+                }
+            }
+            item(key = "__otp_favorite_filter__") {
+                WearAction(
+                    if (favoriteOnly) words("已筛选收藏", "Favorites only") else words("全部验证码", "All codes"),
+                    icon = if (favoriteOnly) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    iconShape = MaterialShapes.Sunny,
+                    tone = if (favoriteOnly) WearActionTone.Tertiary else WearActionTone.Default,
+                ) { favoriteOnly = !favoriteOnly }
+            }
         }
         items(displayItems, key = { it.key }) { item ->
             val spec = LocalWearTransformationSpec.current
@@ -246,45 +266,49 @@ private sealed interface DialItem {
                 }
             }
         }
-        item {
-            WearSearchBar(
-                label = words("搜索", "Search"),
-                query = query,
-                onClear = { query = "" },
-            ) { input(words("名称或账号", "Name or account"), query, false) { query = it } }
-        }
         if (totalCount > 0) {
-            item {
+            val hasExtraFilter = type != null || folder.isNotBlank()
+            item(key = "__otp_more_filters_toggle__") {
+                val activeSummary = listOfNotNull(
+                    type?.name,
+                    folder.takeIf(String::isNotBlank),
+                ).joinToString(" · ")
                 WearAction(
-                    if (favoriteOnly) words("已筛选收藏", "Favorites only") else words("全部验证码", "All codes"),
-                    icon = if (favoriteOnly) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                    iconShape = MaterialShapes.Sunny,
-                    tone = if (favoriteOnly) WearActionTone.Tertiary else WearActionTone.Default,
-                ) { favoriteOnly = !favoriteOnly }
-            }
-            item {
-                WearFormField(
-                    label = words("类型", "Type"),
-                    value = type?.name ?: words("全部", "All"),
-                    icon = Icons.Rounded.Category,
+                    title = words("更多筛选", "More filters"),
+                    subtitle = activeSummary.ifBlank {
+                        if (showMoreFilters) words("收起类型 / 文件夹", "Hide type / folder")
+                        else words("按类型 / 文件夹筛选", "Filter by type / folder")
+                    },
+                    icon = if (showMoreFilters || hasExtraFilter) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     iconShape = MaterialShapes.Diamond,
-                    picker = true,
-                ) {
-                    val all = listOf<OtpType?>(null) + OtpType.entries
-                    type = all[(all.indexOf(type) + 1) % all.size]
-                }
+                    tone = if (hasExtraFilter) WearActionTone.Tertiary else WearActionTone.Default,
+                ) { showMoreFilters = !showMoreFilters }
             }
-            if (folders.isNotEmpty()) {
+            if (showMoreFilters || hasExtraFilter) {
                 item {
                     WearFormField(
-                        label = words("文件夹", "Folder"),
-                        value = folder.ifBlank { words("全部", "All") },
-                        icon = Icons.Rounded.Folder,
-                        iconShape = MaterialShapes.Arch,
+                        label = words("类型", "Type"),
+                        value = type?.name ?: words("全部", "All"),
+                        icon = Icons.Rounded.Category,
+                        iconShape = MaterialShapes.Diamond,
                         picker = true,
                     ) {
-                        val all = listOf("") + folders
-                        folder = all[(all.indexOf(folder) + 1) % all.size]
+                        val all = listOf<OtpType?>(null) + OtpType.entries
+                        type = all[(all.indexOf(type) + 1) % all.size]
+                    }
+                }
+                if (folders.isNotEmpty()) {
+                    item {
+                        WearFormField(
+                            label = words("文件夹", "Folder"),
+                            value = folder.ifBlank { words("全部", "All") },
+                            icon = Icons.Rounded.Folder,
+                            iconShape = MaterialShapes.Arch,
+                            picker = true,
+                        ) {
+                            val all = listOf("") + folders
+                            folder = all[(all.indexOf(folder) + 1) % all.size]
+                        }
                     }
                 }
             }
@@ -625,14 +649,6 @@ private fun OtpToolsPage(
                 )
             }
         }
-        if (entry.type != OtpType.HOTP && code != null && remaining != null && revealed) {
-            item {
-                WearPillNote(
-                    text = "Next  " + runCatching { OtpGenerator.code(entry, now + remaining) }.getOrDefault("—"),
-                    icon = Icons.Rounded.Schedule,
-                )
-            }
-        }
         // Official Wear Compose 1.7.2 M3E morphing ButtonGroup: Copy · Hide/Show · Favorite.
         item(key = "__otp_quick_group__") {
             val copySrc = remember { MutableInteractionSource() }
@@ -828,7 +844,9 @@ private fun OtpToolsPage(
     val view = LocalView.current
     val actions = LocalActions.current
     var attemptedSave by remember(original?.id) { mutableStateOf(false) }
+    var showAdvanced by remember(original?.id) { mutableStateOf(false) }
     val validation = otpEditorError(draft)
+    val advancedExpanded = showAdvanced || (attemptedSave && validation == OtpEditorError.ParametersInvalid)
     WearPage(
         title = if (original == null) words("添加验证码", "Add code") else words("编辑验证码", "Edit code"),
         headerIcon = if (original == null) Icons.Rounded.Add else Icons.Rounded.Edit,
@@ -889,36 +907,6 @@ private fun OtpToolsPage(
                 draft = draft.copy(type = next, period = if (next == OtpType.MOTP) 10 else 30, digits = if (next == OtpType.STEAM) 5 else 6)
             }
         }
-        item {
-            WearFormField(
-                label = words("算法", "Algorithm"),
-                value = draft.algorithm,
-                icon = Icons.Rounded.Security,
-                iconShape = MaterialShapes.Clover4Leaf,
-                picker = true,
-            ) {
-                val all = listOf("SHA1", "SHA256", "SHA512")
-                draft = draft.copy(algorithm = all[(all.indexOf(draft.algorithm) + 1) % all.size])
-            }
-        }
-        item {
-            WearFormField(
-                label = words("位数", "Digits"),
-                value = draft.digits.toString(),
-                icon = Icons.Rounded.Numbers,
-                iconShape = MaterialShapes.Cookie4Sided,
-                isError = attemptedSave && validation == OtpEditorError.ParametersInvalid,
-            ) { input(words("位数 1–10", "Digits 1–10"), draft.digits.toString(), false) { v -> v.toIntOrNull()?.takeIf { it in 1..10 }?.let { draft = draft.copy(digits = it) } } }
-        }
-        item {
-            WearFormField(
-                label = words("周期（秒）", "Period (seconds)"),
-                value = draft.period.toString(),
-                icon = Icons.Rounded.Schedule,
-                iconShape = MaterialShapes.Sunny,
-                isError = attemptedSave && validation == OtpEditorError.ParametersInvalid,
-            ) { input(words("周期", "Period"), draft.period.toString(), false) { v -> v.toIntOrNull()?.takeIf { it in 1..86400 }?.let { draft = draft.copy(period = it) } } }
-        }
         if (draft.type == OtpType.HOTP) item {
             WearFormField(
                 label = words("计数器", "Counter"),
@@ -937,24 +925,6 @@ private fun OtpToolsPage(
                 secret = true,
                 isError = attemptedSave && validation == OtpEditorError.PinInvalid,
             ) { input("PIN", draft.pin, true) { draft = draft.copy(pin = it) } }
-        }
-        item {
-            WearFormField(
-                label = words("文件夹", "Folder"),
-                value = draft.folder,
-                placeholder = words("可选分类", "Optional folder"),
-                icon = Icons.Rounded.Folder,
-                iconShape = MaterialShapes.Arch,
-            ) { input(words("文件夹", "Folder"), draft.folder, false) { draft = draft.copy(folder = it) } }
-        }
-        item {
-            WearFormField(
-                label = words("备注", "Notes"),
-                value = draft.notes,
-                placeholder = words("可选备注", "Optional notes"),
-                icon = Icons.AutoMirrored.Rounded.Notes,
-                iconShape = MaterialShapes.Arch,
-            ) { input(words("备注", "Notes"), draft.notes, false) { draft = draft.copy(notes = it) } }
         }
         if (attemptedSave && validation != null) item { WearInfoCard(otpEditorErrorMessage(validation), icon = Icons.Rounded.Security, polygon = MaterialShapes.SoftBurst, tone = WearActionTone.Error) }
         item {
@@ -975,6 +945,65 @@ private fun OtpToolsPage(
                     actions.notify(words("已保存", "Saved"))
                     saved(draft.id)
                 }
+            }
+        }
+        // Collapsible advanced parameters (Algorithm, Digits, Period, Folder, Notes) keep the form concise on a small watch.
+        item(key = "__otp_editor_advanced_toggle__") {
+            WearAction(
+                title = words("高级参数", "Advanced parameters"),
+                subtitle = "${draft.algorithm} · ${draft.digits}${words("位", "d")} · ${draft.period}s",
+                icon = if (advancedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                iconShape = MaterialShapes.Cookie9Sided,
+            ) { showAdvanced = !showAdvanced }
+        }
+        if (advancedExpanded) {
+            item {
+                WearFormField(
+                    label = words("算法", "Algorithm"),
+                    value = draft.algorithm,
+                    icon = Icons.Rounded.Security,
+                    iconShape = MaterialShapes.Clover4Leaf,
+                    picker = true,
+                ) {
+                    val all = listOf("SHA1", "SHA256", "SHA512")
+                    draft = draft.copy(algorithm = all[(all.indexOf(draft.algorithm) + 1) % all.size])
+                }
+            }
+            item {
+                WearFormField(
+                    label = words("位数", "Digits"),
+                    value = draft.digits.toString(),
+                    icon = Icons.Rounded.Numbers,
+                    iconShape = MaterialShapes.Cookie4Sided,
+                    isError = attemptedSave && validation == OtpEditorError.ParametersInvalid,
+                ) { input(words("位数 1–10", "Digits 1–10"), draft.digits.toString(), false) { v -> v.toIntOrNull()?.takeIf { it in 1..10 }?.let { draft = draft.copy(digits = it) } } }
+            }
+            item {
+                WearFormField(
+                    label = words("周期（秒）", "Period (seconds)"),
+                    value = draft.period.toString(),
+                    icon = Icons.Rounded.Schedule,
+                    iconShape = MaterialShapes.Sunny,
+                    isError = attemptedSave && validation == OtpEditorError.ParametersInvalid,
+                ) { input(words("周期", "Period"), draft.period.toString(), false) { v -> v.toIntOrNull()?.takeIf { it in 1..86400 }?.let { draft = draft.copy(period = it) } } }
+            }
+            item {
+                WearFormField(
+                    label = words("文件夹", "Folder"),
+                    value = draft.folder,
+                    placeholder = words("可选分类", "Optional folder"),
+                    icon = Icons.Rounded.Folder,
+                    iconShape = MaterialShapes.Arch,
+                ) { input(words("文件夹", "Folder"), draft.folder, false) { draft = draft.copy(folder = it) } }
+            }
+            item {
+                WearFormField(
+                    label = words("备注", "Notes"),
+                    value = draft.notes,
+                    placeholder = words("可选备注", "Optional notes"),
+                    icon = Icons.AutoMirrored.Rounded.Notes,
+                    iconShape = MaterialShapes.Arch,
+                ) { input(words("备注", "Notes"), draft.notes, false) { draft = draft.copy(notes = it) } }
             }
         }
     }

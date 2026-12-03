@@ -448,4 +448,61 @@ class WearFlowTest {
         rule.waitUntil(5_000) { repository.state.value!!.dialShape == DialShapePreset.SoftBurst }
         Assert.assertEquals(DialShapePreset.SoftBurst, repository.state.value!!.dialShape)
     }
+    @Test fun otpEditorAndSteamToolsKeepSecondaryControlsCollapsedByDefault() {
+        val steamAccount = SteamAccount(
+            id = 99L,
+            steamId = "76561198000000099",
+            accountName = "steam_tidy",
+            displayName = "SteamTidy",
+            deviceId = "android:test-99",
+            sharedSecret = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
+            identitySecret = "id_sec",
+            revocationCode = "R99999",
+            tokenGid = null,
+            accessToken = "tok",
+            refreshToken = "ref",
+            steamLoginSecure = null,
+            rawSteamGuardJson = "{}",
+            selected = false,
+            sortOrder = 0,
+            createdAt = 1L,
+            updatedAt = 1L,
+        )
+        runBlocking {
+            repository.update {
+                it.copy(
+                    vault = WearVault(
+                        authenticators = listOf(AuthenticatorEntry("a", "Alpha", "alpha@example.test", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")),
+                        steamAccounts = listOf(steamAccount),
+                    ),
+                    lastViewedKey = "steam:99",
+                )
+            }
+        }
+        rule.waitForIdle()
+        // Swipe up to SteamTidy if needed, then left to SteamToolsPage.
+        if (rule.onAllNodesWithText("steam_tidy").fetchSemanticsNodes().isEmpty()) {
+            rule.onRoot().performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.2f) }
+            rule.waitForIdle()
+        }
+        swipeToTools()
+        // Secondary online & management controls are collapsed by default.
+        rule.onNodeWithText("Inventory").assertDoesNotExist()
+        rule.onNodeWithText("Rename").assertDoesNotExist()
+        scrollTo("Inventory, market & devices").performClick()
+        rule.waitForIdle()
+        scrollTo("Inventory").assertExists()
+        scrollTo("Account & safety").performClick()
+        rule.waitForIdle()
+        scrollTo("Rename").assertExists()
+        // Return to Page 0 Codes list and open Add code -> Advanced parameters collapsed by default.
+        swipeToLeftPage()
+        swipeToLeftPage()
+        scrollTo("Add code").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Algorithm").assertDoesNotExist()
+        scrollTo("Advanced parameters").performClick()
+        rule.waitForIdle()
+        scrollTo("Algorithm").assertExists()
+    }
 }
