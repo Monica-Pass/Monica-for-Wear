@@ -52,7 +52,16 @@ class SteamLoginImportService internal constructor(
     private val json: Json = Json { ignoreUnknownKeys = true },
     private val recoveryCheckpoint: (SteamEnrollmentRecovery)->Unit = {},
 ) {
-    private val client = client.newBuilder().retryOnConnectionFailure(false).build()
+    private val client = client.newBuilder()
+        .dispatcher(okhttp3.Dispatcher())
+        .retryOnConnectionFailure(false)
+        .connectTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+        .callTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
+
+    fun cancelActiveRequests() {
+        client.dispatcher.cancelAll()
+    }
     companion object {
         private const val TAG = "SteamLoginImport"
 
@@ -646,6 +655,7 @@ class SteamLoginImportService internal constructor(
                 challengeUrl = qrSession.challengeUrl
             )
         }.getOrElse { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
             android.util.Log.e(TAG, "beginQrLogin failed: ${error.message}", error)
             QrLoginResult.Failure(error.message ?: strings.get(R.string.steam_message_qr_failed))
         }

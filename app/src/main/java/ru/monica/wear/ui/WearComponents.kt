@@ -767,10 +767,14 @@ fun EmptyMessage(
 
 class UiActions(private val scope: CoroutineScope, private val verify: suspend () -> Boolean) {
     var busy by mutableStateOf(false); private set
+    var busyCancellable by mutableStateOf(false); private set
     var message by mutableStateOf<String?>(null)
     var toast by mutableStateOf<String?>(null); private set
     var pending by mutableStateOf<PendingAction?>(null)
     private var toastJob: Job? = null
+    private var busyJob: Job? = null
+    private var busyToken: Any? = null
+    private var busyOnCancel: (() -> Unit)? = null
     fun notify(text: String, durationMs: Long = 1600L) {
         toast = text
         toastJob?.cancel()
@@ -779,32 +783,75 @@ class UiActions(private val scope: CoroutineScope, private val verify: suspend (
             toast = null
         }
     }
-    fun ask(title: String, detail: String, action: suspend () -> Unit) {
-        pending = PendingAction(title, detail, action)
+    fun ask(
+        title: String,
+        detail: String,
+        cancellable: Boolean = false,
+        onCancel: (() -> Unit)? = null,
+        action: suspend () -> Unit,
+    ) {
+        pending = PendingAction(title, detail, cancellable, onCancel, action)
     }
-    fun run(action: suspend () -> Unit) {
+    fun cancelBusy() {
+        if (!busy || !busyCancellable) return
+        val onCancel = busyOnCancel
+        busyToken = null
+        busyOnCancel = null
+        busyCancellable = false
+        busy = false
+        val job = busyJob
+        busyJob = null
+        runCatching { onCancel?.invoke() }
+        job?.cancel()
+    }
+    fun run(
+        cancellable: Boolean = false,
+        onCancel: (() -> Unit)? = null,
+        action: suspend () -> Unit,
+    ) {
         if (busy) return
-        scope.launch(Dispatchers.Main.immediate) {
-            busy = true
+        val token = Any()
+        busyToken = token
+        busy = true
+        busyCancellable = cancellable
+        busyOnCancel = onCancel
+        val job = scope.launch(Dispatchers.Main.immediate) {
             try {
                 action()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                message = words("操作失败，请检查连接或会话后重试。", "Action failed. Check your connection or session and retry.")
+                if (busyToken === token) {
+                    message = words("操作失败，请检查连接或会话后重试。", "Action failed. Check your connection or session and retry.")
+                }
             } finally {
-                busy = false
+                if (busyToken === token) {
+                    busy = false
+                    busyCancellable = false
+                    busyOnCancel = null
+                    busyJob = null
+                    busyToken = null
+                }
             }
         }
+        if (busyToken === token) busyJob = job
     }
     fun accept() {
         val selected = pending ?: return
         pending = null
-        run { if (verify()) selected.action() }
+        run(cancellable = selected.cancellable, onCancel = selected.onCancel) {
+            if (verify()) selected.action()
+        }
     }
 }
 
-data class PendingAction(val title: String, val detail: String, val action: suspend () -> Unit)
+data class PendingAction(
+    val title: String,
+    val detail: String,
+    val cancellable: Boolean = false,
+    val onCancel: (() -> Unit)? = null,
+    val action: suspend () -> Unit,
+)
 val LocalActions = staticCompositionLocalOf<UiActions> { error("actions_missing") }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

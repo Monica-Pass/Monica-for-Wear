@@ -244,4 +244,26 @@ class WearFlowTest {
         scrollTo("WiFi sync").performClick()
         scrollTo("Pair new phone").assertExists()
     }
+    @Test fun steamQrGenerationCanBeCancelledImmediately() {
+        swipeToLeftPage()
+        scrollTo("Monica").performClick()
+        scrollTo("Steam").performClick()
+        scrollTo("Steam sign in / add").performClick()
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithText("Checking encrypted recovery storage…").fetchSemanticsNodes().isEmpty()
+        }
+        scrollTo("Sign in with QR").performClick()
+        rule.onNodeWithText("Add or transfer authenticator?").assertExists()
+        scrollTo("Confirm").performClick()
+        // Whether network is still loading or already failed fast, user must never be trapped
+        // and must be able to cancel back to the Steam sign-in form immediately.
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText("Cancel & back").fetchSemanticsNodes().isNotEmpty() ||
+                rule.onAllNodesWithText("Sign in with QR").fetchSemanticsNodes().isNotEmpty()
+        }
+        if (rule.onAllNodesWithText("Cancel & back").fetchSemanticsNodes().isNotEmpty()) {
+            scrollTo("Cancel & back").performClick()
+        }
+        scrollTo("Sign in with QR").assertExists()
+    }
 }

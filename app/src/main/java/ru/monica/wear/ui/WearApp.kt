@@ -126,7 +126,12 @@ import ru.monica.wear.sync.WearLanSync
             }
             }
             if(covered) {
-                BackHandler { if(!actions.busy) { actions.pending=null; actions.message=null } }
+                BackHandler {
+                    when {
+                        actions.busy -> if (actions.busyCancellable) actions.cancelBusy()
+                        else -> { actions.pending = null; actions.message = null }
+                    }
+                }
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     // Block the covered navigation below the content. A pointer handler on
                     // this parent would also consume scrolling inside long confirmations.
@@ -158,6 +163,9 @@ import ru.monica.wear.sync.WearLanSync
                                     else ContainedLoadingIndicator(progress={0f},modifier=Modifier.size(48.dp),containerColor=MaterialTheme.colorScheme.primaryContainer,indicatorColor=MaterialTheme.colorScheme.primary)
                                     WearNote(words("请稍候…","Please wait…"))
                                 }
+                            }
+                            if (actions.busyCancellable) {
+                                item { WearAction(words("取消","Cancel"),icon=Icons.Rounded.Close,iconShape=MaterialShapes.Cookie4Sided) { actions.cancelBusy() } }
                             }
                         }
                         else -> WearPage(
