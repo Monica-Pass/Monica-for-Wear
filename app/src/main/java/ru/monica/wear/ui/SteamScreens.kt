@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Badge
@@ -19,11 +20,14 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
@@ -113,62 +117,161 @@ import ru.monica.wear.utils.StringResolver
     val view = LocalView.current
     val actions = LocalActions.current
     var recovery by remember(account.id) { mutableStateOf(false) }
+    var showMoreIds by remember(account.id) { mutableStateOf(false) }
+    val identity = remember(account.steamId) { SteamIdentityConverter.fromSteamId64(account.steamId) }
+
+    fun copyField(label: String, value: String, sensitive: Boolean = false) {
+        if (value.isBlank()) return
+        copyCode(context, value)
+        wearHaptic(view, confirm = true)
+        actions.notify(
+            if (sensitive) words("已复制 · 30秒后清除", "Copied · clears in 30s")
+            else words("已复制 $label", "Copied $label"),
+        )
+    }
+
     WearPage(
         title = words("Steam 账号资料", "Steam account info"),
         headerIcon = Icons.Rounded.Badge,
         headerShape = MaterialShapes.Pentagon,
         headerTone = WearActionTone.Tertiary,
     ) {
-        for ((label, value) in listOf(
-            words("账号名", "Account") to account.accountName,
-            "SteamID" to account.visibleSteamId,
-            words("设备标识", "Device ID") to account.deviceId,
-        )) {
-            item { WearInfoCard(label + "\n" + value.ifBlank { "—" }, icon = Icons.Rounded.Badge, polygon = MaterialShapes.Pentagon, tone = WearActionTone.Tertiary) }
-            if (value.isNotBlank()) item {
-                WearAction(words("复制 ", "Copy ") + label, icon = Icons.Rounded.ContentCopy, iconShape = MaterialShapes.Cookie6Sided) {
-                    copyCode(context, value)
-                    wearHaptic(view, confirm = true)
-                    actions.notify(words("已复制 · 30秒后清除", "Copied · clears in 30s"))
-                }
-            }
+        item(key = "__steam_info_hint__") {
+            WearPillNote(
+                text = words("点按任意条目即可复制", "Tap any item to copy"),
+                icon = Icons.Rounded.ContentCopy,
+            )
         }
-        SteamIdentityConverter.fromSteamId64(account.steamId)?.let { identity ->
-            for ((label, value) in listOf(
-                words("好友代码", "Friend code") to identity.accountId,
-                "SteamID3" to identity.steamId3,
-                "SteamID2" to identity.steamId2,
-            )) {
-                item { WearInfoCard(label + "\n" + value, icon = Icons.Rounded.SportsEsports, polygon = MaterialShapes.Clover4Leaf, tone = WearActionTone.Tertiary) }
-                item {
-                    WearAction(words("复制 ", "Copy ") + label, icon = Icons.Rounded.ContentCopy, iconShape = MaterialShapes.Cookie6Sided) {
-                        copyCode(context, value)
-                        wearHaptic(view, confirm = true)
-                        actions.notify(words("已复制", "Copied"))
-                    }
-                }
-            }
-            item { WearAction(words("打开 Steam 个人资料", "Open Steam profile"), icon = Icons.AutoMirrored.Rounded.OpenInNew, iconShape = MaterialShapes.Diamond) { openWebsite(context, identity.communityProfileUrl, actions) } }
-        }
-        item { WearInfoCard(words("恢复码", "Recovery code") + "\n" + if (recovery) account.revocationCode.orEmpty() else "••••••", icon = Icons.Rounded.Shield, polygon = MaterialShapes.SoftBurst) }
-        item {
+        // Core everyday fields — each is one clean tap-to-copy row.
+        item(key = "__steam_account_name__") {
+            val label = words("账号名", "Account")
             WearAction(
-                if (recovery) words("隐藏恢复码", "Hide recovery code") else words("显示恢复码", "Show recovery code"),
-                enabled = !account.revocationCode.isNullOrBlank(),
-                icon = if (recovery) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                iconShape = MaterialShapes.SoftBurst,
-            ) {
-                if (recovery) recovery = false else actions.ask(words("显示恢复码？", "Reveal recovery code?"), words("恢复码可解除验证器，请勿向他人展示。", "The recovery code can remove your authenticator. Keep it private.")) { recovery = true }
+                title = label,
+                subtitle = account.accountName.ifBlank { "—" },
+                enabled = account.accountName.isNotBlank(),
+                icon = Icons.Rounded.Person,
+                iconShape = MaterialShapes.Pentagon,
+                tone = WearActionTone.Tertiary,
+            ) { copyField(label, account.accountName, sensitive = true) }
+        }
+        if (identity != null) {
+            item(key = "__steam_friend_code__") {
+                val label = words("好友代码", "Friend code")
+                WearAction(
+                    title = label,
+                    subtitle = identity.accountId,
+                    icon = Icons.Rounded.SportsEsports,
+                    iconShape = MaterialShapes.Clover4Leaf,
+                    tone = WearActionTone.Tertiary,
+                ) { copyField(label, identity.accountId) }
             }
         }
-        if (recovery) item {
-            WearAction(words("复制恢复码", "Copy recovery code"), icon = Icons.Rounded.ContentCopy, iconShape = MaterialShapes.Pentagon) {
-                copyCode(context, account.revocationCode.orEmpty())
-                wearHaptic(view, confirm = true)
-                actions.notify(words("已复制 · 30秒后清除", "Copied · clears in 30s"))
+        item(key = "__steam_id64__") {
+            WearAction(
+                title = "SteamID",
+                subtitle = account.visibleSteamId.ifBlank { "—" },
+                enabled = account.visibleSteamId.isNotBlank(),
+                icon = Icons.Rounded.Badge,
+                iconShape = MaterialShapes.Cookie6Sided,
+                tone = WearActionTone.Tertiary,
+            ) { copyField("SteamID", account.visibleSteamId) }
+        }
+        // Recovery code — single compact row: tap to confirm reveal, tap again to copy.
+        item(key = "__steam_recovery_code__") {
+            val hasRecovery = !account.revocationCode.isNullOrBlank()
+            if (!recovery) {
+                WearAction(
+                    title = words("恢复码", "Recovery code"),
+                    subtitle = if (hasRecovery) words("•••••• · 点击显示", "•••••• · Tap to reveal") else words("未保存", "Not saved"),
+                    enabled = hasRecovery,
+                    icon = Icons.Rounded.Shield,
+                    iconShape = MaterialShapes.SoftBurst,
+                ) {
+                    actions.ask(
+                        words("显示恢复码？", "Reveal recovery code?"),
+                        words("恢复码可解除验证器，请勿向他人展示。", "The recovery code can remove your authenticator. Keep it private."),
+                    ) { recovery = true }
+                }
+            } else {
+                WearAction(
+                    title = words("恢复码 · 点击复制", "Recovery code · Tap to copy"),
+                    subtitle = account.revocationCode.orEmpty(),
+                    primary = true,
+                    icon = Icons.Rounded.ContentCopy,
+                    iconShape = MaterialShapes.SoftBurst,
+                    tone = WearActionTone.Error,
+                ) { copyField(words("恢复码", "Recovery code"), account.revocationCode.orEmpty(), sensitive = true) }
             }
         }
-        item { WearAction(words("隐藏并返回", "Hide & return"), icon = Icons.Rounded.VisibilityOff, iconShape = MaterialShapes.Arch) { onClose() } }
+        if (recovery) {
+            item(key = "__steam_hide_recovery__") {
+                WearAction(
+                    title = words("隐藏恢复码", "Hide recovery code"),
+                    icon = Icons.Rounded.VisibilityOff,
+                    iconShape = MaterialShapes.Cookie4Sided,
+                ) { recovery = false }
+            }
+        }
+        // Collapsible technical identifiers (SteamID3, SteamID2, Device ID) to keep the main list uncluttered.
+        item(key = "__steam_more_ids_toggle__") {
+            WearAction(
+                title = words("更多标识", "More IDs"),
+                subtitle = if (showMoreIds) {
+                    words("收起 SteamID2 / ID3 / 设备标识", "Hide SteamID2 / ID3 / Device")
+                } else {
+                    words("展开 SteamID2 / ID3 / 设备标识", "Show SteamID2 / ID3 / Device")
+                },
+                icon = if (showMoreIds) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                iconShape = MaterialShapes.Cookie9Sided,
+            ) { showMoreIds = !showMoreIds }
+        }
+        if (showMoreIds) {
+            if (identity != null) {
+                item(key = "__steam_id3__") {
+                    WearAction(
+                        title = "SteamID3",
+                        subtitle = identity.steamId3,
+                        icon = Icons.Rounded.SportsEsports,
+                        iconShape = MaterialShapes.Cookie4Sided,
+                    ) { copyField("SteamID3", identity.steamId3) }
+                }
+                item(key = "__steam_id2__") {
+                    WearAction(
+                        title = "SteamID2",
+                        subtitle = identity.steamId2,
+                        icon = Icons.Rounded.SportsEsports,
+                        iconShape = MaterialShapes.Cookie4Sided,
+                    ) { copyField("SteamID2", identity.steamId2) }
+                }
+            }
+            item(key = "__steam_device_id__") {
+                val label = words("设备标识", "Device ID")
+                WearAction(
+                    title = label,
+                    subtitle = account.deviceId.ifBlank { "—" },
+                    enabled = account.deviceId.isNotBlank(),
+                    subtitleLines = 2,
+                    icon = Icons.Rounded.Devices,
+                    iconShape = MaterialShapes.Cookie4Sided,
+                ) { copyField(label, account.deviceId, sensitive = true) }
+            }
+        }
+        if (identity != null) {
+            item(key = "__steam_profile_link__") {
+                WearAction(
+                    title = words("打开 Steam 个人资料", "Open Steam profile"),
+                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    iconShape = MaterialShapes.Diamond,
+                ) { openWebsite(context, identity.communityProfileUrl, actions) }
+            }
+        }
+        item(key = "__steam_info_back__") {
+            WearAction(
+                title = words("返回", "Back"),
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                iconShape = MaterialShapes.Arch,
+            ) { onClose() }
+        }
     }
 }
 

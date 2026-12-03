@@ -354,4 +354,79 @@ class WearFlowTest {
         rule.onNodeWithText("SteamFav").assertExists()
         rule.onNodeWithText("Alpha").assertDoesNotExist()
     }
+    @Test fun remembersLastViewedDialAcrossLockAndReopen() {
+        runBlocking {
+            repository.update {
+                it.copy(
+                    vault = WearVault(
+                        authenticators = listOf(
+                            AuthenticatorEntry("a", "Alpha", "alpha@example.test", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"),
+                            AuthenticatorEntry("b", "Beta", "beta@example.test", "JBSWY3DPEHPK3PXP"),
+                        )
+                    )
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("alpha@example.test").assertIsDisplayed()
+        // Swipe up to Beta and wait for lastViewedKey to persist to encrypted storage.
+        rule.onRoot().performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.2f) }
+        rule.waitUntil(5_000) { repository.state.value?.lastViewedKey == "otp:b" }
+        // Simulate full app lock (clearMemory unmounts WearApp) and reopen (reload from encrypted disk).
+        runBlocking {
+            repository.clearMemory()
+        }
+        rule.waitForIdle()
+        runBlocking {
+            repository.load()
+        }
+        rule.waitForIdle()
+        // Reopening must land directly on Beta without swiping!
+        rule.onNodeWithText("beta@example.test").assertIsDisplayed()
+    }
+    @Test fun steamAccountInfoUsesCompactTapToCopyRowsAndCollapsibleMoreIds() {
+        val steamAccount = SteamAccount(
+            id = 88L,
+            steamId = "76561199814303104",
+            accountName = "joyinsana",
+            displayName = "SteamCompact",
+            deviceId = "android:89dd11cd-d2bb-4056-a5ae-b89b361bdf05",
+            sharedSecret = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
+            identitySecret = "id_sec",
+            revocationCode = "R88888",
+            tokenGid = null,
+            accessToken = "tok",
+            refreshToken = "ref",
+            steamLoginSecure = null,
+            rawSteamGuardJson = "{}",
+            selected = false,
+            sortOrder = 0,
+            createdAt = 1L,
+            updatedAt = 1L,
+        )
+        runBlocking {
+            repository.update { it.copy(vault = WearVault(steamAccounts = listOf(steamAccount))) }
+        }
+        rule.waitForIdle()
+        swipeToTools()
+        scrollTo("Account info & recovery code").performClick()
+        rule.waitForIdle()
+        // Must NOT have redundant separate "Copy Account" / "Copy SteamID" cards.
+        rule.onNodeWithText("Copy Account").assertDoesNotExist()
+        rule.onNodeWithText("Copy SteamID").assertDoesNotExist()
+        // Core tap-to-copy fields are immediately present.
+        scrollTo("Account").assertExists()
+        scrollTo("Friend code").assertExists()
+        scrollTo("SteamID").assertExists()
+        // Technical IDs are collapsed by default until "More IDs" is tapped.
+        rule.onNodeWithText("SteamID3").assertDoesNotExist()
+        scrollTo("More IDs").performClick()
+        rule.waitForIdle()
+        scrollTo("SteamID3").assertExists()
+        scrollTo("SteamID2").assertExists()
+        scrollTo("Device ID").assertExists()
+        // Tapping a row directly copies with non-blocking toast.
+        scrollTo("SteamID3").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithTag("wear-toast").fetchSemanticsNodes().isNotEmpty() }
+    }
 }

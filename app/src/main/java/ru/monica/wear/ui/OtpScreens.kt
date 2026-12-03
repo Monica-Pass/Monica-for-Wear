@@ -381,7 +381,10 @@ fun OtpHub(
         return
     }
 
-    var activeItemKey by rememberSaveable { mutableStateOf<String?>(allItems.first().key) }
+    var activeItemKey by rememberSaveable {
+        val preferred = state.lastViewedKey.takeIf { key -> key.isNotBlank() && allItems.any { it.key == key } }
+        mutableStateOf<String?>(preferred ?: allItems.first().key)
+    }
     val verticalPager = rememberPagerState(
         initialPage = allItems.indexOfFirst { it.key == activeItemKey }.coerceAtLeast(0),
         pageCount = { allItems.size },
@@ -395,9 +398,16 @@ fun OtpHub(
         if (idx >= 0) {
             if (verticalPager.currentPage != idx) verticalPager.scrollToPage(idx)
         } else {
-            val fallback = allItems[verticalPager.currentPage.coerceIn(0, allItems.lastIndex)]
-            activeItemKey = fallback.key
+            val preferred = state.lastViewedKey.takeIf { key -> key.isNotBlank() && allItems.any { it.key == key } }
+            activeItemKey = preferred ?: allItems[verticalPager.currentPage.coerceIn(0, allItems.lastIndex)].key
         }
+    }
+    LaunchedEffect(activeItemKey) {
+        val key = activeItemKey ?: return@LaunchedEffect
+        if (key.isBlank() || key == state.lastViewedKey) return@LaunchedEffect
+        runCatching {
+            repository.update { if (it.lastViewedKey == key) it else it.copy(lastViewedKey = key) }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
     val currentItem = activeItemKey?.let { key -> allItems.firstOrNull { it.key == key } }
         ?: allItems[verticalPager.currentPage.coerceIn(0, allItems.lastIndex)]

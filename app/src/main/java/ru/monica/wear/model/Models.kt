@@ -30,6 +30,7 @@ data class WearState(
     val folderOverrides: Map<String,String> = emptyMap(),
     val allowScreenshots: Boolean = true,
     val autoLockSeconds: Int = 0,
+    val lastViewedKey: String = "",
 ) {
     companion object {
         fun randomKey(): String = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also { java.security.SecureRandom().nextBytes(it) })
