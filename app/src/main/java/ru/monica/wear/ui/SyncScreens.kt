@@ -4,6 +4,12 @@ import android.animation.ValueAnimator
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,6 +17,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -29,6 +38,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -36,17 +46,22 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.material3.LinearProgressIndicator
 import androidx.wear.compose.material3.MaterialTheme
@@ -400,10 +415,16 @@ private fun syncErrorText(code: String): String = when (code) {
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable fun SettingsScreen(state: WearState, repository: WearRepository, lock: ()->Unit) {
+@Composable fun SettingsScreen(
+    state: WearState,
+    repository: WearRepository,
+    openDialShape: () -> Unit = {},
+    lock: () -> Unit,
+) {
     val actions = LocalActions.current
     val input = rememberWatchInput()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val view = LocalView.current
     var savingToggle by remember { mutableStateOf(false) }
     WearPage(
@@ -416,6 +437,53 @@ private fun syncErrorText(code: String): String = when (code) {
                 text = words("退到后台后自动锁定。数据仅保存在本机加密存储中。","Automatically locks in the background. Data is encrypted locally."),
                 icon = Icons.Rounded.Shield,
                 polygon = MaterialShapes.Pentagon,
+            )
+        }
+        // Customizable rotating dial shape picker (curated radially-symmetric official M3E shapes).
+        item {
+            WearAction(
+                title = words("表盘形状", "Dial shape"),
+                subtitle = dialShapeLabel(state.dialShape),
+                icon = Icons.Rounded.AutoAwesome,
+                iconShape = dialShapePolygon(state.dialShape),
+                tone = WearActionTone.Tertiary,
+            ) { openDialShape() }
+        }
+        // Official Wear Compose 1.7.2 M3E SwitchButton for last-5s countdown heartbeat vibration.
+        item {
+            SwitchButton(
+                checked = state.countdownVibration,
+                onCheckedChange = { enabled ->
+                    if (!savingToggle) {
+                        savingToggle = true
+                        if (enabled) wearCountdownTick(context, view) else wearHaptic(view)
+                        scope.launch {
+                            try {
+                                repository.update { it.copy(countdownVibration = enabled) }
+                            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                throw cancel
+                            } catch (_: Exception) {
+                                actions.message = words("设置保存失败，请重试。", "Could not save setting. Retry.")
+                            } finally {
+                                savingToggle = false
+                            }
+                        }
+                    }
+                },
+                enabled = !savingToggle,
+                modifier = Modifier.fillMaxWidth(),
+                icon = {
+                    ExpressiveShapeBadge(
+                        icon = Icons.Rounded.Vibration,
+                        polygon = MaterialShapes.SoftBurst,
+                        size = 26.dp,
+                        iconSize = 14.dp,
+                        containerColor = if (state.countdownVibration) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                        iconTint = if (state.countdownVibration) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                    )
+                },
+                secondaryLabel = { Text(if (state.countdownVibration) words("最后 5 秒震动", "Last 5s tick") else words("已关闭", "Off"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = { Text(words("倒计时 5 秒震动", "5s expiry vibration"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
             )
         }
         // Official Wear Compose 1.7.2 M3E SwitchButton for hiding codes by default (non-blocking).
@@ -546,6 +614,111 @@ private fun syncErrorText(code: String): String = when (code) {
                 icon = Icons.Rounded.Info,
                 polygon = MaterialShapes.Sunny,
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable fun DialShapeScreen(
+    state: WearState,
+    repository: WearRepository,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val actions = LocalActions.current
+    var saving by remember { mutableStateOf(false) }
+    val previewShape = dialShapePolygon(state.dialShape).toShape()
+    val rotation: Float = if (ValueAnimator.areAnimatorsEnabled()) {
+        val transition = rememberInfiniteTransition(label = "dial-shape-preview-spin")
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "preview-angle",
+        )
+        angle
+    } else {
+        0f
+    }
+
+    WearPage(
+        title = words("表盘形状", "Dial shape"),
+        headerIcon = Icons.Rounded.AutoAwesome,
+        headerShape = dialShapePolygon(state.dialShape),
+        headerTone = WearActionTone.Tertiary,
+    ) {
+        // Live rotating preview of the selected shape so the user can inspect rotation smoothness.
+        item(key = "__dial_shape_preview__") {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier.size(92.dp).testTag("dial-shape-preview"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { rotationZ = rotation }
+                            .clip(previewShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer, previewShape),
+                    )
+                    Text(
+                        text = "123 456",
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        item(key = "__dial_shape_note__") {
+            WearPillNote(
+                text = words("仅收录中心对称可优雅旋转的形状", "Radially symmetric rotating shapes"),
+                icon = Icons.Rounded.AutoAwesome,
+            )
+        }
+        items(DialShapePreset.entries, key = { it.name }) { preset ->
+            val selected = state.dialShape == preset
+            WearAction(
+                title = dialShapeLabel(preset),
+                subtitle = if (selected) words("当前使用", "Selected") else "",
+                enabled = !saving,
+                primary = selected,
+                icon = if (selected) Icons.Rounded.Check else Icons.Rounded.AutoAwesome,
+                iconShape = dialShapePolygon(preset),
+                tone = if (selected) WearActionTone.Tertiary else WearActionTone.Default,
+            ) {
+                if (!saving && !selected) {
+                    saving = true
+                    wearHaptic(view, confirm = true)
+                    scope.launch {
+                        try {
+                            repository.update { it.copy(dialShape = preset) }
+                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            actions.message = words("保存失败，请重试。", "Could not save shape. Retry.")
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "__dial_shape_back__") {
+            WearAction(
+                title = words("返回", "Back"),
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                iconShape = MaterialShapes.Arch,
+            ) { onBack() }
         }
     }
 }

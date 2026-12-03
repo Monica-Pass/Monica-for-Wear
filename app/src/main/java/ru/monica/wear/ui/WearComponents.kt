@@ -61,6 +61,29 @@ internal fun wearHaptic(view: android.view.View, confirm: Boolean = false) {
     runCatching { view.performHapticFeedback(flag) }
 }
 
+/** Matches Monica Android HapticFeedbackHelper.performCountdownTick() (VibrationPatterns.TICK). */
+private val COUNTDOWN_TICK_PATTERN = longArrayOf(0L, 50L, 40L, 50L)
+
+internal fun wearCountdownTick(context: android.content.Context, view: android.view.View) {
+    val vibrated = runCatching {
+        val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(android.os.Vibrator::class.java)
+        }
+        if (vibrator?.hasVibrator() == true) {
+            vibrator.vibrate(android.os.VibrationEffect.createWaveform(COUNTDOWN_TICK_PATTERN, -1))
+            true
+        } else {
+            false
+        }
+    }.getOrDefault(false)
+    if (!vibrated) {
+        runCatching { view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+    }
+}
+
 @Composable
 internal fun KeepScreenOn(enabled: Boolean = true, timeoutMs: Long = 0L, resetKey: Any? = Unit) {
     val view = androidx.compose.ui.platform.LocalView.current

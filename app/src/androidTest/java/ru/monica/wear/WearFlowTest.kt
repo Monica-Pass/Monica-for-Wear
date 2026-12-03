@@ -429,4 +429,23 @@ class WearFlowTest {
         scrollTo("SteamID3").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("wear-toast").fetchSemanticsNodes().isNotEmpty() }
     }
+    @Test fun settingsCustomizesDialShapeAndCountdownVibration() {
+        Assert.assertEquals(DialShapePreset.Sunny, repository.state.value!!.dialShape)
+        Assert.assertTrue(repository.state.value!!.countdownVibration)
+        swipeToLeftPage()
+        scrollTo("Monica").performClick()
+        scrollTo("Settings").performClick()
+        // Toggle 5s expiry vibration off and back on.
+        scrollTo("5s expiry vibration").performClick()
+        rule.waitUntil(5_000) { !repository.state.value!!.countdownVibration }
+        scrollTo("5s expiry vibration").performClick()
+        rule.waitUntil(5_000) { repository.state.value!!.countdownVibration }
+        // Open Dial shape picker, verify live preview, pick Soft burst, and verify persistence.
+        scrollTo("Dial shape").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("dial-shape-preview").assertExists()
+        scrollTo("Soft burst").performClick()
+        rule.waitUntil(5_000) { repository.state.value!!.dialShape == DialShapePreset.SoftBurst }
+        Assert.assertEquals(DialShapePreset.SoftBurst, repository.state.value!!.dialShape)
+    }
 }

@@ -121,7 +121,8 @@ import ru.monica.wear.sync.WearLanSync
                     )
                 }
                 composable("sync") { SyncScreen(liveState,sync,repository) }
-                composable("settings") { SettingsScreen(liveState,repository,lock) }
+                composable("settings") { SettingsScreen(liveState,repository,openDialShape = { nav.navigate("dial-shape") },lock = lock) }
+                composable("dial-shape") { DialShapeScreen(liveState,repository) { nav.popBackStack() } }
                 composable("otp-manage") { OtpManageScreen(liveState,repository) }
                 composable("otp-transfer") { OtpTransferScreen(liveState,repository) }
                 composable("steam") { SteamAccounts(liveState,{ nav.navigate("steam/$it") },{ nav.navigate("login/new") },{ nav.navigate("enrollment-recovery") },{ nav.navigate("steam-import") }) }

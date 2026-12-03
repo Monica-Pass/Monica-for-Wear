@@ -473,6 +473,8 @@ fun OtpHub(
                                 hidden = !revealed,
                                 errorNote = if (code == null) words("参数无效 · 右页编辑", "Invalid parameters · edit in tools") else null,
                                 animate = animateDial,
+                                dialShape = state.dialShape,
+                                countdownVibration = state.countdownVibration,
                                 onDialClick = code?.let { activeCode ->
                                     {
                                         if (!revealed) {
@@ -504,6 +506,8 @@ fun OtpHub(
                                 hidden = !revealed,
                                 errorNote = if (code == null) words("密钥无效 · 左滑操作", "Invalid secret · swipe left") else null,
                                 animate = animateDial,
+                                dialShape = state.dialShape,
+                                countdownVibration = state.countdownVibration,
                                 onDialClick = code?.let { activeCode ->
                                     {
                                         if (!revealed) {
@@ -786,6 +790,8 @@ private fun OtpToolsPage(
                 hidden = !revealed,
                 errorNote = if (code == null) words("参数无效 · 左滑编辑", "Invalid parameters · swipe left") else null,
                 animate = pagerState.currentPage == 0,
+                dialShape = state.dialShape,
+                countdownVibration = state.countdownVibration,
                 onDialClick = code?.let { activeCode ->
                     {
                         if (!revealed) {

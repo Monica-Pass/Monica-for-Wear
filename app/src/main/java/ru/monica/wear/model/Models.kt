@@ -12,6 +12,7 @@ data class AuthenticatorEntry(
     val sourceRecord: String = "", val link: String = "", val associatedApp: String = "",
 )
 @Serializable enum class OtpType { TOTP, HOTP, STEAM, YANDEX, MOTP }
+@Serializable enum class DialShapePreset { Sunny, VerySunny, SoftBurst, Cookie12Sided, Cookie9Sided, Cookie7Sided, Flower, Clover8Leaf }
 @Serializable
 data class WearVault(
     val revision: Long = 0, val authenticators: List<AuthenticatorEntry> = emptyList(),
@@ -31,6 +32,8 @@ data class WearState(
     val allowScreenshots: Boolean = true,
     val autoLockSeconds: Int = 0,
     val lastViewedKey: String = "",
+    val dialShape: DialShapePreset = DialShapePreset.Sunny,
+    val countdownVibration: Boolean = true,
 ) {
     companion object {
         fun randomKey(): String = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also { java.security.SecureRandom().nextBytes(it) })

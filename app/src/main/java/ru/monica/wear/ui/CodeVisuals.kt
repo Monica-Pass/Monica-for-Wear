@@ -41,8 +41,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
@@ -62,6 +67,7 @@ import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import ru.monica.wear.R
+import ru.monica.wear.model.DialShapePreset
 import ru.monica.wear.model.OtpType
 
 // Bundled OFL font (subset with wght=800, opsz=48 baked and live wdth axis 75..100).
@@ -104,6 +110,7 @@ fun CodeDisplay(
     code: String,
     preferredSize: TextUnit = 38.sp,
     color: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    modifier: Modifier = Modifier,
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -121,7 +128,7 @@ fun CodeDisplay(
         letterSpacing = 0.sp,
         textAlign = TextAlign.Center,
     )
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
         val natural = measurer.measure(display, style, softWrap = false, maxLines = 1)
         val available = (with(density) { maxWidth.toPx() } - 6f).coerceAtLeast(1f)
         var fitted = preferredSize * (available / natural.size.width.coerceAtLeast(1)).coerceIn(0.1f, 1f)
@@ -308,6 +315,33 @@ fun MorphCountdown(
 }
 
 /**
+ * Curated radially-symmetric Material 3 Expressive dial shapes that rotate smoothly without wobble.
+ * Asymmetric shapes (Arch, Slanted, Arrow, Pill, etc.) are intentionally excluded.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+internal fun dialShapePolygon(preset: DialShapePreset) = when (preset) {
+    DialShapePreset.Sunny -> MaterialShapes.Sunny
+    DialShapePreset.VerySunny -> MaterialShapes.VerySunny
+    DialShapePreset.SoftBurst -> MaterialShapes.SoftBurst
+    DialShapePreset.Cookie12Sided -> MaterialShapes.Cookie12Sided
+    DialShapePreset.Cookie9Sided -> MaterialShapes.Cookie9Sided
+    DialShapePreset.Cookie7Sided -> MaterialShapes.Cookie7Sided
+    DialShapePreset.Flower -> MaterialShapes.Flower
+    DialShapePreset.Clover8Leaf -> MaterialShapes.Clover8Leaf
+}
+
+internal fun dialShapeLabel(preset: DialShapePreset): String = when (preset) {
+    DialShapePreset.Sunny -> words("柔和太阳", "Soft sun")
+    DialShapePreset.VerySunny -> words("灿烂太阳", "Radiant sun")
+    DialShapePreset.SoftBurst -> words("星芒十角", "Soft burst")
+    DialShapePreset.Cookie12Sided -> words("十二瓣曲奇", "12-petal cookie")
+    DialShapePreset.Cookie9Sided -> words("九瓣曲奇", "9-petal cookie")
+    DialShapePreset.Cookie7Sided -> words("七瓣曲奇", "7-petal cookie")
+    DialShapePreset.Flower -> words("八瓣花朵", "Flower")
+    DialShapePreset.Clover8Leaf -> words("八叶幸运草", "8-leaf clover")
+}
+
+/**
  * Dedicated full-screen Wear OS M3E dial page showing ONLY the rotating scalloped watch dial,
  * satellite icon/countdown shapes, and bottom account/status capsule pill.
  * Tools and actions live on the adjacent horizontal pager page (swipe left/right).
@@ -325,8 +359,34 @@ fun CodeDialPage(
     hidden: Boolean = false,
     errorNote: String? = null,
     animate: Boolean = true,
+    dialShape: DialShapePreset = DialShapePreset.Sunny,
+    countdownVibration: Boolean = true,
     onDialClick: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    var lastVibratedSecond by remember(issuer, account) { mutableIntStateOf(-1) }
+    val expiringTick = animate &&
+        resumed &&
+        countdownVibration &&
+        code != "—" &&
+        type != OtpType.HOTP &&
+        period >= 10 &&
+        remaining != null &&
+        remaining in 1..5
+    LaunchedEffect(remaining, expiringTick) {
+        if (expiringTick && remaining != null) {
+            if (remaining != lastVibratedSecond) {
+                lastVibratedSecond = remaining
+                wearCountdownTick(context, view)
+            }
+        } else if (remaining == null || remaining > 5) {
+            lastVibratedSecond = -1
+        }
+    }
+
     // Keep screen awake up to 60s while viewing a revealed code so watch auto-dim doesn't cut off mid-read.
     KeepScreenOn(
         enabled = animate && !hidden && code != "—",
@@ -353,6 +413,7 @@ fun CodeDialPage(
                 hidden = hidden,
                 fullScreen = true,
                 animate = animate,
+                dialShape = dialShape,
                 onDialClick = onDialClick,
             )
         }
@@ -367,8 +428,8 @@ internal fun formatDisplayCode(code: String): String = when {
 
 /**
  * Centerpiece Wear OS M3E rotating dial built exclusively from official Material 3 Expressive shapes:
- * - Rotating MaterialShapes.Sunny watch body (clean, no progress ring clutter)
- * - Stationary centered Roboto Flex OTP code + compact Next code
+ * - Rotating customizable radially-symmetric MaterialShapes watch body
+ * - Stationary centered Roboto Flex OTP code (blinking in the last 5s) + compact Next code
  * - Top-left MaterialShapes.Pentagon icon badge sitting directly on top of the dial rim (no cutout)
  * - Bottom-right Material 3 1.5.0 LoadingIndicator morphing countdown sitting directly on top (no cutout)
  * - Top prominent title + bottom M3E capsule account/status pill
@@ -387,6 +448,7 @@ fun CodeHero(
     hidden: Boolean = false,
     fullScreen: Boolean = false,
     animate: Boolean = true,
+    dialShape: DialShapePreset = DialShapePreset.Sunny,
     onDialClick: (() -> Unit)? = null,
 ) {
     val configuration = LocalConfiguration.current
@@ -450,7 +512,24 @@ fun CodeHero(
             0f
         }
 
-        val dialShape = MaterialShapes.Sunny.toShape()
+        val shouldBlinkCode = urgent && !invalid && !hidden && type != OtpType.HOTP && animEnabled
+        val codeBlinkAlpha: Float = if (shouldBlinkCode) {
+            val blinkTransition = rememberInfiniteTransition(label = "m3e-expiry-blink")
+            val alpha by blinkTransition.animateFloat(
+                initialValue = 1f,
+                targetValue = 0.35f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 450, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "code-blink-alpha",
+            )
+            alpha
+        } else {
+            1f
+        }
+
+        val resolvedDialShape = dialShapePolygon(dialShape).toShape()
         val serviceIcon = remember(issuer, type, isSteam) { otpIconFor(issuer, type, isSteam) }
         val displayTitle = issuer.ifBlank { account }
         val formattedNext = if (!hidden && !invalid && type != OtpType.HOTP && !nextCode.isNullOrBlank()) formatDisplayCode(nextCode) else null
@@ -485,14 +564,14 @@ fun CodeHero(
                 modifier = Modifier.size(stageSize),
                 contentAlignment = Alignment.Center,
             ) {
-                // Rotating official MaterialShapes.Sunny watch dial body (clean, no progress bar).
+                // Rotating official MaterialShapes watch dial body (clean, no progress bar).
                 Box(
                     modifier = Modifier
                         .size(dialSize)
                         .testTag("code-dial")
                         .graphicsLayer { rotationZ = dialRotation }
-                        .clip(dialShape)
-                        .background(dialContainerColor, dialShape)
+                        .clip(resolvedDialShape)
+                        .background(dialContainerColor, resolvedDialShape)
                         .then(
                             if (onDialClick != null && !invalid) {
                                 Modifier.clickable(
@@ -521,6 +600,7 @@ fun CodeHero(
                             code = code,
                             preferredSize = if (largeText) 25.sp else 29.sp,
                             color = dialContentColor,
+                            modifier = Modifier.graphicsLayer { alpha = codeBlinkAlpha },
                         )
                         if (formattedNext != null) {
                             Text(
