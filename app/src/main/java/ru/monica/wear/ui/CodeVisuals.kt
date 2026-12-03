@@ -66,13 +66,11 @@ import androidx.wear.compose.material3.Text
 import ru.monica.wear.R
 import ru.monica.wear.model.OtpType
 
-// Bundled OFL font: no network/provider dependency when displaying a token offline.
+// Bundled OFL font (subset with wght=800, opsz=48 baked and live wdth axis 75..100).
 @OptIn(ExperimentalTextApi::class)
 private fun flexFont(width: Float) = FontFamily(Font(
     R.font.roboto_flex, weight = FontWeight.ExtraBold,
-    variationSettings = FontVariation.Settings(
-        FontVariation.weight(800), FontVariation.width(width), FontVariation.Setting("opsz", 48f)
-    )
+    variationSettings = FontVariation.Settings(FontVariation.width(width))
 ))
 internal val expressiveFont = flexFont(95f)
 private val narrowCodeFont = flexFont(75f)
