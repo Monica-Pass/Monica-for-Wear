@@ -145,7 +145,7 @@ private sealed interface DialItem {
                 title = entry.issuer.ifBlank { entry.account },
                 account = entry.account,
                 code = code,
-                remaining = if (entry.type != OtpType.HOTP && code != null) OtpGenerator.remaining(OtpGenerator.period(entry), now) else null,
+                remaining = if (entry.type != OtpType.HOTP && code != null && OtpGenerator.period(entry) > 0) OtpGenerator.remaining(OtpGenerator.period(entry), now) else null,
                 period = OtpGenerator.period(entry),
                 type = entry.type,
                 favorite = state.isFavorite(entry),
@@ -372,7 +372,7 @@ fun OtpHub(
                         is DialItem.Otp -> {
                             val entry = item.entry
                             val period = OtpGenerator.period(entry)
-                            val remaining = OtpGenerator.remaining(period, now)
+                            val remaining = if (period > 0) OtpGenerator.remaining(period, now) else null
                             val code = runCatching { OtpGenerator.code(entry, now) }.getOrNull()
                             CodeDialPage(
                                 code = if (revealed) code ?: "—" else "••••••",
@@ -495,7 +495,7 @@ private fun OtpToolsPage(
     onDeleted: () -> Unit,
 ) {
     val period = OtpGenerator.period(entry)
-    val remaining = OtpGenerator.remaining(period, now)
+    val remaining = if (period > 0) OtpGenerator.remaining(period, now) else null
     val code = runCatching { OtpGenerator.code(entry, now) }.getOrNull()
     val context = LocalContext.current
     val view = LocalView.current
@@ -519,7 +519,7 @@ private fun OtpToolsPage(
                 )
             }
         }
-        if (entry.type != OtpType.HOTP && code != null && revealed) {
+        if (entry.type != OtpType.HOTP && code != null && remaining != null && revealed) {
             item {
                 WearPillNote(
                     text = "Next  " + runCatching { OtpGenerator.code(entry, now + remaining) }.getOrDefault("—"),
@@ -656,7 +656,7 @@ private fun OtpToolsPage(
 @Composable fun OtpDetail(entry: AuthenticatorEntry, state: WearState, repository: WearRepository, edit: () -> Unit, back: () -> Unit) {
     val now = rememberSeconds(state.timeOffset)
     val period = OtpGenerator.period(entry)
-    val remaining = OtpGenerator.remaining(period, now)
+    val remaining = if (period > 0) OtpGenerator.remaining(period, now) else null
     val code = runCatching { OtpGenerator.code(entry, now) }.getOrNull()
     val context = LocalContext.current
     val view = LocalView.current
