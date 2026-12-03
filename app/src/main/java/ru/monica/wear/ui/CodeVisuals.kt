@@ -2,6 +2,7 @@ package ru.monica.wear.ui
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -79,14 +80,34 @@ private fun flexFont(width: Float) = FontFamily(Font(
 internal val expressiveFont = flexFont(95f)
 private val narrowCodeFont = flexFont(75f)
 
+// Closed 6-transition cycle (5s per morph on a 30s TOTP) starting & ending on 6-fold symmetric
+// Cookie6Sided so wrapping 0s (0 deg) -> period (-180 deg) is visually seamless with zero rewind.
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 internal val CountdownMorphPolygons = listOf(
     MaterialShapes.Cookie6Sided,
-    MaterialShapes.Clover4Leaf,
-    MaterialShapes.SoftBurst,
-    MaterialShapes.Cookie4Sided,
+    MaterialShapes.Sunny,
     MaterialShapes.Oval,
+    MaterialShapes.Cookie4Sided,
+    MaterialShapes.SoftBurst,
+    MaterialShapes.Clover4Leaf,
+    MaterialShapes.Cookie6Sided,
 )
+
+internal fun countdownProgressStart(remaining: Int, period: Int): Float {
+    val safePeriod = period.coerceAtLeast(1)
+    return (remaining.coerceIn(0, safePeriod).toFloat() / safePeriod).coerceIn(0f, 1f)
+}
+
+internal fun countdownProgressEnd(remaining: Int, period: Int): Float {
+    val safePeriod = period.coerceAtLeast(1)
+    val next = (remaining - 1).coerceIn(0, safePeriod)
+    return (next.toFloat() / safePeriod).coerceIn(0f, 1f)
+}
+
+internal fun shouldSnapCountdownProgress(current: Float, target: Float, period: Int): Boolean {
+    val step = 1f / period.coerceAtLeast(1)
+    return current < target - step * 0.5f || current > target + step * 1.5f
+}
 
 internal fun otpIconFor(issuer: String, type: OtpType = OtpType.TOTP, isSteam: Boolean = false): ImageVector {
     if (isSteam || type == OtpType.STEAM) return Icons.Rounded.SportsEsports
@@ -151,57 +172,38 @@ fun CodeDisplay(
 
 /**
  * Official Material 3 Expressive morphing badge powered directly by Material 3 1.5.0
- * ContainedLoadingIndicator / LoadingIndicator + MaterialShapes polygon sequence.
+ * determinate ContainedLoadingIndicator / LoadingIndicator + MaterialShapes polygon sequence,
+ * so every morph step and clockwise rotation stays strictly synchronized with the countdown.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ExpressiveMorphBadge(
     size: Dp,
     containerColor: Color,
-    progress: Float = 0f,
+    progress: () -> Float,
     haloColor: Color = Color.Transparent,
-    animate: Boolean = true,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val animEnabled = animate && ValueAnimator.areAnimatorsEnabled()
     val hasHalo = haloColor.alpha > 0f
 
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         if (hasHalo) {
-            if (animEnabled) {
-                ContainedLoadingIndicator(
-                    modifier = Modifier.fillMaxSize(),
-                    containerColor = haloColor,
-                    indicatorColor = containerColor,
-                    containerShape = CircleShape,
-                    polygons = CountdownMorphPolygons,
-                )
-            } else {
-                ContainedLoadingIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxSize(),
-                    containerColor = haloColor,
-                    indicatorColor = containerColor,
-                    containerShape = CircleShape,
-                    polygons = CountdownMorphPolygons,
-                )
-            }
+            ContainedLoadingIndicator(
+                progress = progress,
+                modifier = Modifier.fillMaxSize(),
+                containerColor = haloColor,
+                indicatorColor = containerColor,
+                containerShape = CircleShape,
+                polygons = CountdownMorphPolygons,
+            )
         } else {
-            if (animEnabled) {
-                LoadingIndicator(
-                    modifier = Modifier.fillMaxSize(),
-                    color = containerColor,
-                    polygons = CountdownMorphPolygons,
-                )
-            } else {
-                LoadingIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxSize(),
-                    color = containerColor,
-                    polygons = CountdownMorphPolygons,
-                )
-            }
+            LoadingIndicator(
+                progress = progress,
+                modifier = Modifier.fillMaxSize(),
+                color = containerColor,
+                polygons = CountdownMorphPolygons,
+            )
         }
         content()
     }
@@ -255,7 +257,29 @@ fun MorphCountdown(
     animate: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val target = (remaining.toFloat() / period.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val safePeriod = period.coerceAtLeast(1)
+    val target = countdownProgressStart(remaining, safePeriod)
+    val nextTarget = countdownProgressEnd(remaining, safePeriod)
+    val animEnabled = animate && ValueAnimator.areAnimatorsEnabled()
+    val animatedProgress = remember { Animatable(target) }
+    LaunchedEffect(remaining, safePeriod, animEnabled) {
+        if (!animEnabled || remaining <= 0) {
+            animatedProgress.snapTo(target)
+            return@LaunchedEffect
+        }
+        val step = 1f / safePeriod
+        if (shouldSnapCountdownProgress(animatedProgress.value, target, safePeriod)) {
+            animatedProgress.snapTo(target)
+        }
+        val remainingSlice = (animatedProgress.value - nextTarget).coerceAtLeast(0f)
+        if (remainingSlice > 0f) {
+            val durationMs = ((remainingSlice / step) * 1000f).toInt().coerceIn(50, 1000)
+            animatedProgress.animateTo(
+                targetValue = nextTarget,
+                animationSpec = tween(durationMillis = durationMs, easing = LinearEasing),
+            )
+        }
+    }
     val urgent = remaining <= 5 && period >= 10
     val badgeColor by animateColorAsState(
         targetValue = when {
@@ -289,9 +313,8 @@ fun MorphCountdown(
     ExpressiveMorphBadge(
         size = badgeSize,
         containerColor = badgeColor,
-        progress = 1f - target,
+        progress = { animatedProgress.value },
         haloColor = haloColor,
-        animate = animate,
         modifier = modifier
             .testTag("code-countdown")
             .clearAndSetSemantics {

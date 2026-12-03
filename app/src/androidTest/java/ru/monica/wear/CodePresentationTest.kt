@@ -111,6 +111,43 @@ class CodePresentationTest {
         rule.onNodeWithTag("code-digits").assertTextEquals("—")
         rule.onNodeWithTag("code-countdown").assertDoesNotExist()
     }
+    @Test fun countdownMorphStaysSynchronizedWithRemainingTime() {
+        fun hashNode(tag: String): Int {
+            val bmp = rule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+            val pixels = IntArray(bmp.width * bmp.height)
+            bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+            return pixels.contentHashCode()
+        }
+        rule.mainClock.autoAdvance = false
+        var remaining by mutableIntStateOf(20)
+        rule.setContent {
+            MaterialTheme {
+                MorphCountdown(remaining = remaining, period = 30, animate = true)
+            }
+        }
+        // Finish the 1-second interpolation slice for remaining = 20 (20/30 -> 19/30).
+        rule.mainClock.advanceTimeBy(1_200)
+        rule.waitForIdle()
+        val settledAt20 = hashNode("code-countdown")
+        // Holding remaining fixed must NOT keep morphing independently like an indeterminate spinner.
+        rule.mainClock.advanceTimeBy(2_500)
+        rule.waitForIdle()
+        assertEquals(
+            "Countdown shape must stay locked when the countdown does not tick",
+            settledAt20,
+            hashNode("code-countdown"),
+        )
+        // Advancing the countdown to another landmark second must morph to a distinct shape.
+        rule.runOnIdle { remaining = 10 }
+        rule.mainClock.advanceTimeBy(1_200)
+        rule.waitForIdle()
+        val settledAt10 = hashNode("code-countdown")
+        assertNotEquals(
+            "Countdown shape must morph in sync when remaining time changes",
+            settledAt20,
+            settledAt10,
+        )
+    }
     @Test fun countdownAnnouncesRemainingTimeAndResetsAtTheBoundary() {
         var remaining by mutableIntStateOf(30)
         rule.setContent { MaterialTheme { MorphCountdown(remaining,30) } }
