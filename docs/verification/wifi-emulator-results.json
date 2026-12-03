@@ -1,0 +1,95 @@
+{
+  "verifiedOn": "2026-10-22",
+  "referenceAndroidModified": false,
+  "androidAppReplaced": false,
+  "stores": "isolated synthetic Room/Steam, pairing preferences and encrypted Wear vault",
+  "transport": "direct emulator AndroidWifi, no ADB port forwarding or payload relay",
+  "phone": {
+    "avd": "Monica_Issue136_API_32",
+    "serial": "emulator-5554",
+    "api": 32,
+    "version": "1.0.321-26102112-45",
+    "wifi": "10.0.2.16"
+  },
+  "watch": {
+    "avd": "Monica_Wear_API36",
+    "serial": "emulator-5560",
+    "api": 36,
+    "system": "Wear OS 6",
+    "wifi": "10.0.2.17"
+  },
+  "roles": [
+    {
+      "role": "watch-connects",
+      "phone": "passed",
+      "watch": "passed",
+      "assertionGroups": 11,
+      "phoneSeconds": 145.966,
+      "watchSeconds": 110.966,
+      "evidence": ".local/wifi-watch-connects-final",
+      "checks": [
+        "First pairing exchanges trust only over direct WiFi",
+        "TOTP RFC vector, SHA256/8digits/60s, HOTP counter, login OTP, folder, notes, association",
+        "Steam identity, secrets, tokens, recovery metadata, unknown maFile fields and capabilities",
+        "Reload encrypted store and reconnect without pairing; update preserves stable IDs and trust",
+        "Remote deletion review: keep local copy",
+        "Lock/cancel during pending deletion review does not commit incoming snapshot",
+        "Remote deletion review: accept deletion",
+        "Repeated snapshot is idempotent",
+        "WiFi disconnected: no false success or data mutation; cancellation completes",
+        "WiFi restored: trusted synchronization succeeds without pairing",
+        "Cancel unconnected pairing leaves vault and trusted peer unchanged"
+      ]
+    },
+    {
+      "role": "phone-connects",
+      "phone": "passed",
+      "watch": "passed",
+      "assertionGroups": 11,
+      "phoneSeconds": 62.45,
+      "watchSeconds": 56.789,
+      "evidence": ".local/wifi-phone-connects-final",
+      "checks": [
+        "First pairing exchanges trust only over direct WiFi",
+        "TOTP RFC vector, SHA256/8digits/60s, HOTP counter, login OTP, folder, notes, association",
+        "Steam identity, secrets, tokens, recovery metadata, unknown maFile fields and capabilities",
+        "Reload encrypted store and reconnect without pairing; update preserves stable IDs and trust",
+        "Remote deletion review: keep local copy",
+        "Lock/cancel during pending deletion review does not commit incoming snapshot",
+        "Remote deletion review: accept deletion",
+        "Repeated snapshot is idempotent",
+        "WiFi disconnected: no false success or data mutation; cancellation completes",
+        "WiFi restored: trusted synchronization succeeds without pairing",
+        "Cancel unconnected pairing leaves vault and trusted peer unchanged"
+      ]
+    }
+  ],
+  "delayedListenerRegression": {
+    "before": "20s timeout",
+    "after": "passed",
+    "seconds": 8.074,
+    "log": ".local/wifi-delay-green.log"
+  },
+  "nativeTests": 42,
+  "jvmTests": 87,
+  "builds": [
+    "debug",
+    "release"
+  ],
+  "lint": {
+    "errors": 0,
+    "warnings": 16
+  },
+  "limitations": [
+    "No physical router or device validation",
+    "Invitation protocol tested; camera QR scanning and UI navigation not exercised",
+    "Encrypted-store reload tested; full process restart not exercised",
+    "No live Steam requests or real accounts"
+  ],
+  "securityDeviceRegression": {
+    "tests": 4,
+    "failed": 0,
+    "seconds": 8.312,
+    "log": ".local/wifi-security-final.log"
+  }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "monica-wear-jni"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[lib]
+name = "monica_wear_sync"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+monica-lan-sync = { path = "../transport" }

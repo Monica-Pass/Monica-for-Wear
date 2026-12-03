@@ -1,0 +1,131 @@
+{
+  "verifiedOn": "2026-10-22",
+  "releaseStatus": "unreleased-development",
+  "referenceAndroidModified": false,
+  "canvas": {
+    "source": "local-m3e-canvas",
+    "frames": 35,
+    "allFramesVisible": true,
+    "previewNavigation": true,
+    "pageErrors": 0,
+    "newFrameSinglePreviews": 12,
+    "appLockSinglePreviews": 7
+  },
+  "native": {
+    "tests": 42,
+    "failed": 0,
+    "abis": [
+      "arm64-v8a",
+      "x86_64"
+    ],
+    "arm64LoadAlignmentBytes": 16384
+  },
+  "jvm": {
+    "tests": 87,
+    "failed": 0
+  },
+  "device": {
+    "tests": 30,
+    "failed": 0,
+    "api": 36,
+    "system": "Wear OS 6",
+    "shape": "round",
+    "resolution": "384x384",
+    "fontScales": [
+      1.0,
+      1.3
+    ],
+    "syntheticDataOnly": true,
+    "additionalLargeFontTests": 15,
+    "secretQrDecodedFromRenderedScreen": true,
+    "mixedSaleUnknownOutcomePersistsAfterReload": true,
+    "enrollmentRecoverySurvivesCancellation": true,
+    "clearedRecoveryCannotBeResurrected": true,
+    "unknownConfirmationNotReplayed": true,
+    "offlineImportAndSteamIdCompletion": true
+  },
+  "lint": {
+    "errors": 0,
+    "warnings": 16
+  },
+  "build": {
+    "debug": "passed",
+    "release": "passed",
+    "releaseMinified": true,
+    "releaseResourcesShrunk": true,
+    "releaseSignedForDistribution": false
+  },
+  "manualChecks": [
+    "system-device-credential-unlock",
+    "background-lock",
+    "minified-release-startup-and-vault-read"
+  ],
+  "pending": [
+    "physical-Android-to-Wear-WiFi-interoperability",
+    "live-Steam-account-actions",
+    "physical-watch-accessibility-and-battery",
+    "distribution-signing"
+  ],
+  "acceptanceScope": "local-and-emulator-first; real-account-checklist-retained",
+  "logs": {
+    "build": ".local/expressive-final-verify.log",
+    "device": ".local/expressive-device-final.log",
+    "largeFont": ".local/expressive-large-font.log",
+    "nativeBaseline": ".local/verify-all.log",
+    "additionalTestBuild": ".local/expressive-test-final-build.log",
+    "largeFontImportRecheck": ".local/expressive-import-large-final.log"
+  },
+  "featureCoverage": "docs/verification/FEATURE_PARITY.md",
+  "codePresentation": {
+    "implementation": "Google Material3 Expressive LoadingIndicator; bundled Roboto Flex",
+    "extraProgressBar": false,
+    "newDeviceTests": 9,
+    "largeFontTests": 15,
+    "shapeMotionFrames": 32,
+    "fontScales": [
+      1.0,
+      1.3
+    ],
+    "docs": "docs/verification/CODE_PRESENTATION.md",
+    "dependency": "androidx.compose.material3:material3:1.4.0-alpha18",
+    "largeFontImportRecheck": "passed after waiting for importer navigation exit"
+  },
+  "appLock": {
+    "scope": "entire-Monica-application",
+    "docs": "docs/verification/APP_LOCK.md",
+    "newDeviceTests": 8,
+    "defaultRunIncludingSecurityRechecks": 10,
+    "largeFontTests": 8,
+    "fontScales": [
+      1.0,
+      1.3
+    ],
+    "productionScreenshotBlocked": true,
+    "deviceLockStatusRefreshOnResume": true,
+    "manualSystemCredentialAndBackgroundLock": true,
+    "logs": {
+      "build": ".local/unlock-final-build.log",
+      "device": ".local/unlock-device-final.log",
+      "largeFont": ".local/unlock-large-font.log"
+    },
+    "verificationFlowJvmTests": 5,
+    "unlockMethod": "Wear OS system device credential",
+    "noSeparateAppPin": true,
+    "manualEvidence": "docs/verification/app-lock-manual-results.json"
+  },
+  "wifiEmulators": {
+    "roles": 2,
+    "assertionGroupsPerRole": 11,
+    "failed": 0,
+    "docs": "docs/verification/WIFI_EMULATORS.md",
+    "results": "docs/verification/wifi-emulator-results.json",
+    "network": "direct AndroidWifi",
+    "physicalDevicesVerified": false,
+    "logs": [
+      ".local/wifi-watch-connects-final",
+      ".local/wifi-phone-connects-final",
+      ".local/wifi-final-checks.log",
+      ".local/wifi-native-tests.log"
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "systemCredentialPackage": "com.google.android.apps.wearable.settings",
+  "cancelRemainsLocked": true,
+  "acceptedCredentialOpensApp": true,
+  "backgroundRelocksEntireApp": true,
+  "source": "manual ADB/UIAutomator on Monica_Wear_API36",
+  "syntheticEmulatorOnly": true
+}
