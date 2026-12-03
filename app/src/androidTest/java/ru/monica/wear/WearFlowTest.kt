@@ -25,7 +25,9 @@ class WearFlowTest {
     private lateinit var repository: WearRepository
     private lateinit var sync: WearLanSync
     private lateinit var root: File
+    private lateinit var previousLocale: java.util.Locale
     @Before fun prepare() {
+        previousLocale=java.util.Locale.getDefault(); java.util.Locale.setDefault(java.util.Locale.ENGLISH)
         root=File(context.cacheDir,"ui-test-${java.util.UUID.randomUUID()}").apply { mkdirs() }
         val isolated=object: ContextWrapper(context) { override fun getNoBackupFilesDir(): File=root }
         repository=WearRepository(isolated); sync=WearLanSync(context,repository)
@@ -36,7 +38,7 @@ class WearFlowTest {
         val steam=SteamController(repository)
         rule.setContent { val state by repository.state.collectAsState(); MaterialTheme { AppScaffold { state?.let { WearApp(it,repository,sync,steam,{ true },{ repository.clearMemory() }) } } } }
     }
-    @After fun finish() { sync.cancel(); root.deleteRecursively() }
+    @After fun finish() { java.util.Locale.setDefault(previousLocale); sync.cancel(); root.deleteRecursively() }
     private fun capture(name: String) {
         rule.waitForIdle()
         val folder=File(context.getExternalFilesDir(null),"verification").apply { mkdirs() }
@@ -235,6 +237,10 @@ class WearFlowTest {
         scrollTo("Block screenshots").performClick()
         rule.waitUntil(5_000) { repository.state.value!!.allowScreenshots }
         Assert.assertTrue(repository.state.value!!.allowScreenshots)
+        Assert.assertEquals(0, repository.state.value!!.autoLockSeconds)
+        scrollTo("Auto-lock delay").performClick()
+        rule.waitUntil(5_000) { repository.state.value!!.autoLockSeconds == 30 }
+        Assert.assertEquals(30, repository.state.value!!.autoLockSeconds)
     }
     @Test fun emptyOtpListOffersDirectWifiSync() {
         runBlocking {
@@ -313,12 +319,12 @@ class WearFlowTest {
         swipeToTools()
         rule.onNodeWithContentDescription("Toggle Steam favorite").performClick()
         rule.waitUntil(5_000) { repository.state.value!!.isSteamFavorite(steamAccount) }
-        // Return to Page 1 dial -> SteamFav is now pinned at index 0 (swiping down stays on steam_fav).
+        // Return to Page 1 dial -> SteamFav is now pinned at index 0 (swiping down stays on SteamFav).
         swipeToLeftPage()
-        rule.onNodeWithText("steam_fav").assertIsDisplayed()
+        rule.onNodeWithTag("code-title").assertIsDisplayed().assertTextEquals("SteamFav")
         rule.onRoot().performTouchInput { swipeDown(startY = height * 0.2f, endY = height * 0.8f) }
         rule.waitForIdle()
-        rule.onNodeWithText("steam_fav").assertIsDisplayed()
+        rule.onNodeWithTag("code-title").assertIsDisplayed().assertTextEquals("SteamFav")
         // Return to Page 0 Codes list and turn on Favorites filter: SteamFav must appear, Alpha hidden.
         swipeToLeftPage()
         scrollTo("All codes").performClick()

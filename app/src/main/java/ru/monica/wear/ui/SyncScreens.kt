@@ -1,6 +1,9 @@
 package ru.monica.wear.ui
 
 import android.animation.ValueAnimator
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,10 +56,35 @@ import ru.monica.wear.model.*
 import ru.monica.wear.storage.WearRepository
 import ru.monica.wear.sync.WearLanSync
 
+@Composable
+private fun rememberWifiConnected(): Boolean {
+    val context = LocalContext.current
+    val cm = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
+    fun check(): Boolean = runCatching {
+        cm?.allNetworks?.any { net ->
+            cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        } == true
+    }.getOrDefault(true)
+    var connected by remember { mutableStateOf(check()) }
+    DisposableEffect(cm) {
+        if (cm == null) return@DisposableEffect onDispose {}
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { connected = check() }
+            override fun onLost(network: Network) { connected = check() }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { connected = check() }
+        }
+        val registered = runCatching { cm.registerDefaultNetworkCallback(callback); true }.getOrDefault(false)
+        connected = check()
+        onDispose { if (registered) runCatching { cm.unregisterNetworkCallback(callback) } }
+    }
+    return connected
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable fun SyncScreen(state: WearState, sync: WearLanSync, repository: WearRepository) {
     val progress by sync.state.collectAsState()
     val actions=LocalActions.current
+    val wifiConnected = rememberWifiConnected()
     DisposableEffect(Unit) { onDispose { sync.cancel() } }
     val active = progress.phase in listOf(SyncPhase.Connecting, SyncPhase.Receiving, SyncPhase.Applying, SyncPhase.Pairing)
     KeepScreenOn(active || progress.invitation.isNotBlank())
@@ -133,6 +162,18 @@ import ru.monica.wear.sync.WearLanSync
                         polygon = MaterialShapes.Clover4Leaf,
                     )
                 }
+            }
+        }
+        item(key = "__sync_wifi_status__") {
+            if (wifiConnected) {
+                WearPillNote(words("WiFi 已连接 · 局域网就绪", "WiFi connected · LAN ready"), icon = Icons.Rounded.Wifi)
+            } else {
+                WearInfoCard(
+                    text = words("手表未连接 WiFi。请先在手表设置中连接与手机相同的 WiFi，否则局域网同步无法发现手机。", "Watch is not on WiFi. Connect to the same WiFi as your phone in watch Settings so LAN sync can find it."),
+                    icon = Icons.Rounded.WarningAmber,
+                    polygon = MaterialShapes.SoftBurst,
+                    tone = WearActionTone.Error,
+                )
             }
         }
         if(progress.invitation.isNotBlank()) {
@@ -281,6 +322,42 @@ import ru.monica.wear.sync.WearLanSync
                 secondaryLabel = { Text(if (blockScreenshots) words("已禁止截屏", "Blocked") else words("允许截屏", "Allowed"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 label = { Text(words("防截屏保护", "Block screenshots"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
             )
+        }
+        item {
+            val graceOptions = listOf(0, 30, 60, 180)
+            val currentGrace = state.autoLockSeconds
+            val graceLabel = when (currentGrace) {
+                0 -> words("立即锁定", "Immediately")
+                30 -> words("30 秒后", "After 30 s")
+                60 -> words("1 分钟后", "After 1 min")
+                180 -> words("3 分钟后", "After 3 min")
+                else -> words("${currentGrace} 秒后", "After ${currentGrace} s")
+            }
+            WearFormField(
+                label = words("后台自动锁定", "Auto-lock delay"),
+                value = graceLabel,
+                icon = Icons.Rounded.Lock,
+                iconShape = MaterialShapes.Cookie12Sided,
+                picker = true,
+            ) {
+                if (!savingToggle) {
+                    val idx = graceOptions.indexOf(currentGrace)
+                    val next = graceOptions[(idx + 1) % graceOptions.size]
+                    savingToggle = true
+                    wearHaptic(view)
+                    scope.launch {
+                        try {
+                            repository.update { it.copy(autoLockSeconds = next) }
+                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            actions.message = words("设置保存失败，请重试。", "Could not save setting. Retry.")
+                        } finally {
+                            savingToggle = false
+                        }
+                    }
+                }
+            }
         }
         item {
             WearFormField(

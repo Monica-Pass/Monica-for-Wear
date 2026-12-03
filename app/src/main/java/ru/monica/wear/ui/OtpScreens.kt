@@ -132,6 +132,13 @@ private sealed interface DialItem {
                 (folder.isBlank() || it.watchFolder == folder)
         }
         .sortedWith(compareByDescending<SteamAccount> { state.isSteamFavorite(it) }.thenBy { it.sortOrder }.thenBy { it.displayName.lowercase() }.thenBy { it.id })
+    val displayItems = (entries.map { DialItem.Otp(it) } + steamAccounts.map { DialItem.Steam(it) })
+        .sortedByDescending { item ->
+            when (item) {
+                is DialItem.Otp -> state.isFavorite(item.entry)
+                is DialItem.Steam -> state.isSteamFavorite(item.account)
+            }
+        }
     val totalCount = state.vault.authenticators.size + state.vault.steamAccounts.size
 
     WearPage(
@@ -180,37 +187,42 @@ private sealed interface DialItem {
                 }
             }
         }
-        items(entries, key = { "otp:${it.id}" }) { entry ->
-            val code = if (state.hiddenCodes) "••••••" else runCatching { OtpGenerator.code(entry, now) }.getOrNull()
+        items(displayItems, key = { it.key }) { item ->
             val spec = LocalWearTransformationSpec.current
-            CodeTile(
-                title = entry.issuer.ifBlank { entry.account },
-                account = entry.account,
-                code = code,
-                remaining = if (entry.type != OtpType.HOTP && code != null && OtpGenerator.period(entry) > 0) OtpGenerator.remaining(OtpGenerator.period(entry), now) else null,
-                period = OtpGenerator.period(entry),
-                type = entry.type,
-                favorite = state.isFavorite(entry),
-                animate = animate,
-                modifier = if (spec != null) Modifier.transformedHeight(this, spec) else Modifier,
-                transformation = spec?.let { SurfaceTransformation(it) },
-            ) { open("otp:${entry.id}") }
-        }
-        items(steamAccounts, key = { "steam:${it.id}" }) { account ->
-            val code = if (state.hiddenCodes) "•••••" else runCatching { SteamTotp.generateAuthCode(account.sharedSecret, now) }.getOrNull()
-            val spec = LocalWearTransformationSpec.current
-            CodeTile(
-                title = account.displayName,
-                account = account.accountName.ifBlank { "Steam Guard" },
-                code = code,
-                remaining = if (code != null) SteamTotp.secondsRemaining(now) else null,
-                period = 30,
-                type = OtpType.STEAM,
-                favorite = state.isSteamFavorite(account),
-                animate = animate,
-                modifier = if (spec != null) Modifier.transformedHeight(this, spec) else Modifier,
-                transformation = spec?.let { SurfaceTransformation(it) },
-            ) { open("steam:${account.id}") }
+            when (item) {
+                is DialItem.Otp -> {
+                    val entry = item.entry
+                    val code = if (state.hiddenCodes) "••••••" else runCatching { OtpGenerator.code(entry, now) }.getOrNull()
+                    CodeTile(
+                        title = entry.issuer.ifBlank { entry.account },
+                        account = entry.account,
+                        code = code,
+                        remaining = if (entry.type != OtpType.HOTP && code != null && OtpGenerator.period(entry) > 0) OtpGenerator.remaining(OtpGenerator.period(entry), now) else null,
+                        period = OtpGenerator.period(entry),
+                        type = entry.type,
+                        favorite = state.isFavorite(entry),
+                        animate = animate,
+                        modifier = if (spec != null) Modifier.transformedHeight(this, spec) else Modifier,
+                        transformation = spec?.let { SurfaceTransformation(it) },
+                    ) { open(item.key) }
+                }
+                is DialItem.Steam -> {
+                    val account = item.account
+                    val code = if (state.hiddenCodes) "•••••" else runCatching { SteamTotp.generateAuthCode(account.sharedSecret, now) }.getOrNull()
+                    CodeTile(
+                        title = account.displayName,
+                        account = account.accountName.ifBlank { "Steam Guard" },
+                        code = code,
+                        remaining = if (code != null) SteamTotp.secondsRemaining(now) else null,
+                        period = 30,
+                        type = OtpType.STEAM,
+                        favorite = state.isSteamFavorite(account),
+                        animate = animate,
+                        modifier = if (spec != null) Modifier.transformedHeight(this, spec) else Modifier,
+                        transformation = spec?.let { SurfaceTransformation(it) },
+                    ) { open(item.key) }
+                }
+            }
         }
         if (entries.isEmpty() && steamAccounts.isEmpty()) {
             item {
@@ -438,12 +450,14 @@ fun OtpHub(
                             val period = OtpGenerator.period(entry)
                             val remaining = if (period > 0) OtpGenerator.remaining(period, now) else null
                             val code = runCatching { OtpGenerator.code(entry, now) }.getOrNull()
+                            val nextCode = if (entry.type != OtpType.HOTP && code != null && remaining != null) runCatching { OtpGenerator.code(entry, now + remaining) }.getOrNull() else null
                             CodeDialPage(
                                 code = if (revealed) code ?: "—" else "••••••",
                                 account = entry.account,
                                 remaining = if (entry.type != OtpType.HOTP && code != null) remaining else null,
                                 period = period,
                                 issuer = entry.issuer.ifBlank { entry.account },
+                                nextCode = nextCode,
                                 type = entry.type,
                                 isSteam = entry.type == OtpType.STEAM,
                                 hidden = !revealed,
@@ -451,9 +465,14 @@ fun OtpHub(
                                 animate = animateDial,
                                 onDialClick = code?.let { activeCode ->
                                     {
-                                        copyCode(context, activeCode)
-                                        wearHaptic(view, confirm = true)
-                                        actions.notify(words("已复制 · 30秒后清除", "Copied · clears in 30s"))
+                                        if (!revealed) {
+                                            wearHaptic(view)
+                                            revealed = true
+                                        } else {
+                                            copyCode(context, activeCode)
+                                            wearHaptic(view, confirm = true)
+                                            actions.notify(words("已复制 · 30秒后清除", "Copied · clears in 30s"))
+                                        }
                                     }
                                 },
                             )
@@ -461,12 +480,15 @@ fun OtpHub(
                         is DialItem.Steam -> {
                             val account = item.account
                             val code = runCatching { SteamTotp.generateAuthCode(account.sharedSecret, now) }.getOrNull()
+                            val remaining = if (code != null) SteamTotp.secondsRemaining(now) else null
+                            val nextCode = if (code != null && remaining != null) runCatching { SteamTotp.generateAuthCode(account.sharedSecret, now + remaining) }.getOrNull() else null
                             CodeDialPage(
                                 code = if (revealed) code ?: "—" else "•••••",
                                 account = account.accountName.ifBlank { "Steam Guard" },
-                                remaining = if (code != null) SteamTotp.secondsRemaining(now) else null,
+                                remaining = remaining,
                                 period = 30,
                                 issuer = account.displayName,
+                                nextCode = nextCode,
                                 type = OtpType.STEAM,
                                 isSteam = true,
                                 hidden = !revealed,
@@ -474,9 +496,14 @@ fun OtpHub(
                                 animate = animateDial,
                                 onDialClick = code?.let { activeCode ->
                                     {
-                                        copyCode(context, activeCode)
-                                        wearHaptic(view, confirm = true)
-                                        actions.notify(words("已复制 · 30秒后清除", "Copied · clears in 30s"))
+                                        if (!revealed) {
+                                            wearHaptic(view)
+                                            revealed = true
+                                        } else {
+                                            copyCode(context, activeCode)
+                                            wearHaptic(view, confirm = true)
+                                            actions.notify(words("已复制 · 30秒后清除", "Copied · clears in 30s"))
+                                        }
                                     }
                                 },
                             )
@@ -723,6 +750,7 @@ private fun OtpToolsPage(
     val period = OtpGenerator.period(entry)
     val remaining = if (period > 0) OtpGenerator.remaining(period, now) else null
     val code = runCatching { OtpGenerator.code(entry, now) }.getOrNull()
+    val nextCode = if (entry.type != OtpType.HOTP && code != null && remaining != null) runCatching { OtpGenerator.code(entry, now + remaining) }.getOrNull() else null
     val context = LocalContext.current
     val view = LocalView.current
     val actions = LocalActions.current
@@ -742,6 +770,7 @@ private fun OtpToolsPage(
                 remaining = if (entry.type != OtpType.HOTP && code != null) remaining else null,
                 period = period,
                 issuer = entry.issuer.ifBlank { entry.account },
+                nextCode = nextCode,
                 type = entry.type,
                 isSteam = entry.type == OtpType.STEAM,
                 hidden = !revealed,
@@ -749,9 +778,14 @@ private fun OtpToolsPage(
                 animate = pagerState.currentPage == 0,
                 onDialClick = code?.let { activeCode ->
                     {
-                        copyCode(context, activeCode)
-                        wearHaptic(view, confirm = true)
-                        actions.notify(words("已复制 · 30秒后清除", "Copied · clears in 30s"))
+                        if (!revealed) {
+                            wearHaptic(view)
+                            revealed = true
+                        } else {
+                            copyCode(context, activeCode)
+                            wearHaptic(view, confirm = true)
+                            actions.notify(words("已复制 · 30秒后清除", "Copied · clears in 30s"))
+                        }
                     }
                 },
             )
@@ -775,6 +809,7 @@ private fun OtpToolsPage(
 @Composable fun OtpEditor(original: AuthenticatorEntry?, repository: WearRepository, saved: (String) -> Unit) {
     var draft by remember(original?.id) { mutableStateOf(original ?: AuthenticatorEntry(java.util.UUID.randomUUID().toString(), "", "", "")) }
     val input = rememberWatchInput()
+    val view = LocalView.current
     val actions = LocalActions.current
     var attemptedSave by remember(original?.id) { mutableStateOf(false) }
     val validation = otpEditorError(draft)
@@ -920,6 +955,8 @@ private fun OtpToolsPage(
                         else words("无法写入本机存储，草稿已保留。请检查可用空间后重试。", "Could not write to local storage. Your draft is kept. Check available space and retry.")
                         return@run
                     }
+                    wearHaptic(view, confirm = true)
+                    actions.notify(words("已保存", "Saved"))
                     saved(draft.id)
                 }
             }

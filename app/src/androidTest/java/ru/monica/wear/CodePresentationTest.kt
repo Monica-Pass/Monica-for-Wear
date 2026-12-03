@@ -28,13 +28,15 @@ class CodePresentationTest {
     private val context get()=InstrumentationRegistry.getInstrumentation().targetContext
     private lateinit var root: File
     private lateinit var repository: WearRepository
+    private lateinit var previousLocale: java.util.Locale
     private val example=AuthenticatorEntry("synthetic","Example","watch@example.test","GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
     @Before fun prepare() {
+        previousLocale=java.util.Locale.getDefault(); java.util.Locale.setDefault(java.util.Locale.ENGLISH)
         root=File(context.cacheDir,"code-visual-${java.util.UUID.randomUUID()}").apply { mkdirs() }
         repository=WearRepository(object: ContextWrapper(context) { override fun getNoBackupFilesDir()=root })
         runBlocking { repository.load() }
     }
-    @After fun finish() { rule.mainClock.autoAdvance=true; root.deleteRecursively() }
+    @After fun finish() { java.util.Locale.setDefault(previousLocale); rule.mainClock.autoAdvance=true; root.deleteRecursively() }
     private fun mount(entry: AuthenticatorEntry=example, hidden: Boolean=false) {
         rule.setContent {
             val scope=rememberCoroutineScope()
@@ -74,6 +76,8 @@ class CodePresentationTest {
     }
     @Test fun currentCodeAndMorphTimerFitRoundDisplay() {
         mount(); assertDigitsFit()
+        rule.onNodeWithTag("code-title").assertIsDisplayed().assertTextEquals("Example")
+        rule.onNodeWithTag("code-next").assertIsDisplayed().assertTextContains("Next ", substring = true)
         rule.onNodeWithTag("code-countdown").assertIsDisplayed()
         capture("code-hero")
     }
@@ -123,6 +127,11 @@ class CodePresentationTest {
         rule.onNodeWithTag("code-digits").assertTextEquals("••••••")
         rule.onAllNodesWithText("Next",substring=true).assertCountEquals(0)
         capture("code-hidden")
+        // Tapping the dial while hidden reveals the digits and Next code immediately.
+        rule.onNodeWithTag("code-dial").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("code-next").assertIsDisplayed()
+        assertDigitsFit()
     }
     @Test fun hotpHasNoTimeIndicator() {
         mount(example.copy(type=OtpType.HOTP))

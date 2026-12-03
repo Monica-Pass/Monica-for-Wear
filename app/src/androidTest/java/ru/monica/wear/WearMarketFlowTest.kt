@@ -27,6 +27,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 class WearMarketFlowTest {
     @get:Rule val rule=createComposeRule()
     private val context get()=InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var previousLocale: java.util.Locale
+    @Before fun prepare() { previousLocale=java.util.Locale.getDefault(); java.util.Locale.setDefault(java.util.Locale.ENGLISH) }
+    @After fun finish() { java.util.Locale.setDefault(previousLocale) }
     @Test fun batchScreenPricesMixedItemsAndRetainsUncertainSaleAfterReload() {
         val root=File(context.cacheDir,"market-test-${java.util.UUID.randomUUID()}").apply { mkdirs() }
         val isolated=object: ContextWrapper(context) { override fun getNoBackupFilesDir(): File=root }

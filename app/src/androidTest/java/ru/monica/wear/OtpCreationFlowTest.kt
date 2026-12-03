@@ -66,8 +66,10 @@ class OtpCreationFlowTest {
         rule.waitForIdle()
         val done=(hasText("Done") or hasText("完成")) and hasClickAction()
         verticalList().performScrollToNode(done)
+        Locale.setDefault(Locale.US)
         rule.onNode(done).performClick()
         rule.waitForIdle()
+        Locale.setDefault(Locale.US)
     }
     private fun saveAndVerify(issuer: String,account: String) {
         click("Save")

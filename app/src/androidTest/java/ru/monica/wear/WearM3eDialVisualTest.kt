@@ -63,6 +63,7 @@ class WearM3eDialVisualTest {
 
     @Before fun prepare() {
         previousLocale = Locale.getDefault()
+        Locale.setDefault(Locale.ENGLISH)
         root = File(context.cacheDir, "m3e-dial-${java.util.UUID.randomUUID()}").apply { mkdirs() }
         repository = WearRepository(object : ContextWrapper(context) { override fun getNoBackupFilesDir() = root })
         runBlocking {

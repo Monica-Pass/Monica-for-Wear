@@ -62,10 +62,18 @@ internal fun wearHaptic(view: android.view.View, confirm: Boolean = false) {
 }
 
 @Composable
-internal fun KeepScreenOn(enabled: Boolean = true) {
+internal fun KeepScreenOn(enabled: Boolean = true, timeoutMs: Long = 0L, resetKey: Any? = Unit) {
     val view = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(view, enabled) {
-        if (!enabled) return@DisposableEffect onDispose {}
+    var active by remember(enabled, timeoutMs, resetKey) { mutableStateOf(enabled) }
+    LaunchedEffect(enabled, timeoutMs, resetKey) {
+        active = enabled
+        if (enabled && timeoutMs > 0L) {
+            kotlinx.coroutines.delay(timeoutMs)
+            active = false
+        }
+    }
+    DisposableEffect(view, active) {
+        if (!active) return@DisposableEffect onDispose {}
         val previous = view.keepScreenOn
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = previous }

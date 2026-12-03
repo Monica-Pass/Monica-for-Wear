@@ -45,6 +45,15 @@ class MainActivity : ComponentActivity() {
                     window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
                 }
             }
+            var autoPrompted by remember { mutableStateOf(false) }
+            LaunchedEffect(state == null, deviceSecure) {
+                if (state != null) {
+                    autoPrompted = false
+                } else if (deviceSecure && !autoPrompted && unlockFlow.phase == UnlockPhase.Idle) {
+                    autoPrompted = true
+                    unlockFlow.unlock()
+                }
+            }
             MonicaWearTheme { AppScaffold {
                 if(state==null) LockScreen(deviceSecure,unlockFlow.phase,
                     onUnlock={ lifecycleScope.launch { unlockFlow.unlock() } },

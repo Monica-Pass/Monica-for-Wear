@@ -32,6 +32,7 @@ class WearImportRecoveryFlowTest {
     private lateinit var root: File
     private lateinit var repository: WearRepository
     private lateinit var store: SteamRecoveryStore
+    private lateinit var previousLocale: java.util.Locale
     private var sync: WearLanSync?=null
     private val replies=ArrayDeque<String>()
     private val registry=object: ActivityResultRegistry() {
@@ -40,12 +41,13 @@ class WearImportRecoveryFlowTest {
         }
     }
     @Before fun prepare() {
+        previousLocale=java.util.Locale.getDefault(); java.util.Locale.setDefault(java.util.Locale.ENGLISH)
         root=File(context.cacheDir,"import-ui-${java.util.UUID.randomUUID()}").apply { mkdirs() }
         val isolated=object: ContextWrapper(context) { override fun getNoBackupFilesDir()=root }
         repository=WearRepository(isolated); store=SteamRecoveryStore(isolated)
         runBlocking { repository.load() }
     }
-    @After fun finish() { sync?.cancel(); root.deleteRecursively() }
+    @After fun finish() { java.util.Locale.setDefault(previousLocale); sync?.cancel(); root.deleteRecursively() }
     private fun mountApp() {
         val lan=WearLanSync(context,repository); sync=lan; val steam=SteamController(repository)
         rule.setContent {
@@ -135,6 +137,7 @@ class WearImportRecoveryFlowTest {
         rule.setContent { val scope=rememberCoroutineScope(); actions=remember { UiActions(scope) { true } }
             CompositionLocalProvider(LocalActions provides actions) { MaterialTheme { AppScaffold { SteamRecoveryScreen(repository,store) {} } } }
         }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Checking encrypted recovery storage…").fetchSemanticsNodes().isEmpty() }
         scroll("Synthetic recovery").performClick(); capture("steam-recovery")
         scroll("Save account").performClick()
         rule.runOnIdle { assertTrue(actions.pending!!.detail.contains("76561198000000000")); actions.accept() }

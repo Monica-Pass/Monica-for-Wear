@@ -58,9 +58,7 @@ import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.SegmentedCircularProgressIndicator
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import ru.monica.wear.R
@@ -245,6 +243,7 @@ fun MorphCountdown(
     remaining: Int,
     period: Int,
     compact: Boolean = false,
+    isSteam: Boolean = false,
     haloColor: Color = Color.Transparent,
     animate: Boolean = true,
     modifier: Modifier = Modifier,
@@ -252,12 +251,20 @@ fun MorphCountdown(
     val target = (remaining.toFloat() / period.coerceAtLeast(1)).coerceIn(0f, 1f)
     val urgent = remaining <= 5 && period >= 10
     val badgeColor by animateColorAsState(
-        targetValue = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        targetValue = when {
+            urgent -> MaterialTheme.colorScheme.error
+            isSteam -> MaterialTheme.colorScheme.tertiary
+            else -> MaterialTheme.colorScheme.primary
+        },
         animationSpec = tween(250),
         label = "countdown-bg",
     )
     val digitColor by animateColorAsState(
-        targetValue = if (urgent) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+        targetValue = when {
+            urgent -> MaterialTheme.colorScheme.onError
+            isSteam -> MaterialTheme.colorScheme.onTertiary
+            else -> MaterialTheme.colorScheme.onPrimary
+        },
         animationSpec = tween(250),
         label = "countdown-fg",
     )
@@ -312,6 +319,7 @@ fun CodeDialPage(
     remaining: Int? = null,
     period: Int = 30,
     issuer: String = "",
+    nextCode: String? = null,
     type: OtpType = OtpType.TOTP,
     isSteam: Boolean = false,
     hidden: Boolean = false,
@@ -319,12 +327,18 @@ fun CodeDialPage(
     animate: Boolean = true,
     onDialClick: (() -> Unit)? = null,
 ) {
+    // Keep screen awake up to 60s while viewing a revealed code so watch auto-dim doesn't cut off mid-read.
+    KeepScreenOn(
+        enabled = animate && !hidden && code != "—",
+        timeoutMs = 60_000L,
+        resetKey = "$issuer|$account|$hidden|$code",
+    )
     ScreenScaffold(timeText = null, scrollIndicator = null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .padding(top = 20.dp, bottom = 14.dp, start = 8.dp, end = 8.dp),
+                .padding(top = 10.dp, bottom = 10.dp, start = 8.dp, end = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             CodeHero(
@@ -333,6 +347,7 @@ fun CodeDialPage(
                 remaining = remaining,
                 period = period,
                 issuer = issuer,
+                nextCode = nextCode,
                 type = type,
                 isSteam = isSteam,
                 hidden = hidden,
@@ -344,14 +359,19 @@ fun CodeDialPage(
     }
 }
 
+internal fun formatDisplayCode(code: String): String = when {
+    code.all(Char::isDigit) && code.length == 6 -> code.chunked(3).joinToString(" ")
+    code.all(Char::isDigit) && code.length == 8 -> code.chunked(4).joinToString(" ")
+    else -> code
+}
+
 /**
- * Centerpiece Wear OS M3E rotating scalloped dial built exclusively from official M3E components:
- * - Rotating MaterialShapes.Cookie12Sided watch body
- * - Official Wear M3E SegmentedCircularProgressIndicator (12 segments matching the 12 scallops)
- * - Stationary centered Roboto Flex OTP code
- * - Top-left MaterialShapes.Pentagon icon satellite
- * - Bottom-right Material 3 1.5.0 ContainedLoadingIndicator morphing countdown satellite
- * - Bottom M3E capsule status/account pill
+ * Centerpiece Wear OS M3E rotating dial built exclusively from official Material 3 Expressive shapes:
+ * - Rotating MaterialShapes.Sunny watch body (clean, no progress ring clutter)
+ * - Stationary centered Roboto Flex OTP code + compact Next code
+ * - Top-left MaterialShapes.Pentagon icon badge sitting directly on top of the dial rim (no cutout)
+ * - Bottom-right Material 3 1.5.0 LoadingIndicator morphing countdown sitting directly on top (no cutout)
+ * - Top prominent title + bottom M3E capsule account/status pill
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -361,6 +381,7 @@ fun CodeHero(
     remaining: Int? = null,
     period: Int = 30,
     issuer: String = "",
+    nextCode: String? = null,
     type: OtpType = OtpType.TOTP,
     isSteam: Boolean = false,
     hidden: Boolean = false,
@@ -376,16 +397,16 @@ fun CodeHero(
         val availableWidthDp = if (maxWidth.value.isFinite() && maxWidth > 0.dp) maxWidth.value else configuration.screenWidthDp.toFloat()
         val minScreenDp = minOf(availableWidthDp, configuration.screenHeightDp.toFloat())
         val dialScale = when {
-            fullScreen && largeText -> 0.59f
-            fullScreen -> 0.65f
+            fullScreen && largeText -> 0.56f
+            fullScreen -> 0.60f
             largeText -> 0.58f
             else -> 0.63f
         }
-        val dialSize = (minScreenDp * dialScale).coerceIn(104f, if (fullScreen) 148f else 138f).dp
-        val topBadgeSize = (dialSize.value * 0.31f).coerceIn(32f, 44f).dp
-        val bottomBadgeSize = (dialSize.value * 0.35f).coerceIn(38f, 48f).dp
-        val stageSize = dialSize + 8.dp
-        val badgeInset = (dialSize.value * 0.02f).dp
+        val dialSize = (minScreenDp * dialScale).coerceIn(104f, if (fullScreen) 146f else 138f).dp
+        val topBadgeSize = (dialSize.value * 0.29f).coerceIn(30f, 40f).dp
+        val bottomBadgeSize = (dialSize.value * 0.34f).coerceIn(36f, 46f).dp
+        val stageSize = dialSize + 6.dp
+        val badgeInset = (dialSize.value * 0.01f).dp
 
         val urgent = remaining != null && remaining <= 5 && period >= 10
         val invalid = code == "—"
@@ -409,19 +430,8 @@ fun CodeHero(
             animationSpec = tween(280),
             label = "dial-content",
         )
-        val ringActiveColor by animateColorAsState(
-            targetValue = when {
-                urgent -> MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
-                isSteam -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
-                else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
-            },
-            animationSpec = tween(250),
-            label = "ring-active",
-        )
-        val ringTrackColor = dialContentColor.copy(alpha = 0.14f)
-        val surfaceBg = MaterialTheme.colorScheme.background
-        val iconBadgeBg = MaterialTheme.colorScheme.secondaryContainer
-        val iconBadgeFg = if (isSteam) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSecondaryContainer
+        val iconBadgeBg = if (isSteam) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondaryContainer
+        val iconBadgeFg = if (isSteam) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSecondaryContainer
 
         val animEnabled = animate && ValueAnimator.areAnimatorsEnabled()
         val dialRotation: Float = if (animEnabled && !invalid) {
@@ -440,20 +450,42 @@ fun CodeHero(
             0f
         }
 
-        val dialShape = MaterialShapes.Cookie12Sided.toShape()
-        val fraction = if (remaining != null) (remaining.toFloat() / period.coerceAtLeast(1)).coerceIn(0f, 1f) else 1f
+        val dialShape = MaterialShapes.Sunny.toShape()
         val serviceIcon = remember(issuer, type, isSteam) { otpIconFor(issuer, type, isSteam) }
+        val displayTitle = issuer.ifBlank { account }
+        val formattedNext = if (!hidden && !invalid && type != OtpType.HOTP && !nextCode.isNullOrBlank()) formatDisplayCode(nextCode) else null
+        val bottomText = when {
+            account.isNotBlank() && (!fullScreen || account != displayTitle) -> account
+            hidden -> words("点表盘显示", "Tap dial to reveal")
+            else -> ""
+        }
 
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(if (fullScreen) 2.dp else 4.dp),
         ) {
+            if (fullScreen && displayTitle.isNotBlank()) {
+                Text(
+                    text = displayTitle,
+                    modifier = Modifier
+                        .widthIn(max = (minScreenDp * 0.54f).coerceIn(96f, 144f).dp)
+                        .testTag("code-title"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontSize = if (largeText) 12.sp else 13.sp,
+                    lineHeight = if (largeText) 14.sp else 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSteam) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
             Box(
                 modifier = Modifier.size(stageSize),
                 contentAlignment = Alignment.Center,
             ) {
-                // Rotating scalloped M3E watch dial body + official Wear M3E SegmentedCircularProgressIndicator.
+                // Rotating official MaterialShapes.Sunny watch dial body (clean, no progress bar).
                 Box(
                     modifier = Modifier
                         .size(dialSize)
@@ -465,36 +497,19 @@ fun CodeHero(
                             if (onDialClick != null && !invalid) {
                                 Modifier.clickable(
                                     role = Role.Button,
-                                    onClickLabel = words("复制当前验证码", "Copy current code"),
+                                    onClickLabel = if (hidden) words("显示验证码", "Show code") else words("复制当前验证码", "Copy current code"),
                                     onClick = onDialClick,
                                 )
                             } else {
                                 Modifier
                             }
                         ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (!invalid) {
-                        SegmentedCircularProgressIndicator(
-                            segmentCount = 12,
-                            progress = { if (remaining != null) fraction else 1f },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(10.dp)
-                                .clearAndSetSemantics {},
-                            strokeWidth = 3.dp,
-                            colors = ProgressIndicatorDefaults.colors(
-                                indicatorColor = ringActiveColor,
-                                trackColor = ringTrackColor,
-                            ),
-                        )
-                    }
-                }
+                )
 
-                // Stationary upright OTP verification code inside the rotating dial.
+                // Stationary upright OTP verification code + compact Next code inside the rotating dial.
                 // Kept outside the clickable dial Box so code-digits stays unmerged in semantics.
                 Box(
-                    modifier = Modifier.size(dialSize * 0.66f),
+                    modifier = Modifier.size(dialSize * 0.72f),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
@@ -502,26 +517,25 @@ fun CodeHero(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
                     ) {
-                        if (issuer.isNotBlank() && !largeText) {
+                        CodeDisplay(
+                            code = code,
+                            preferredSize = if (largeText) 25.sp else 29.sp,
+                            color = dialContentColor,
+                        )
+                        if (formattedNext != null) {
                             Text(
-                                text = issuer,
-                                modifier = Modifier.widthIn(max = dialSize * 0.46f),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 9.sp,
-                                lineHeight = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = dialContentColor.copy(alpha = 0.78f),
+                                text = "Next $formattedNext",
+                                modifier = Modifier.testTag("code-next"),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                fontSize = if (largeText) 9.sp else 10.sp,
+                                lineHeight = if (largeText) 10.sp else 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = dialContentColor.copy(alpha = 0.76f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
                             )
-                        }
-                        CodeDisplay(
-                            code = code,
-                            preferredSize = if (largeText) 24.sp else 27.sp,
-                            color = dialContentColor,
-                        )
-                        if (type == OtpType.HOTP) {
+                        } else if (type == OtpType.HOTP) {
                             Text(
                                 text = "HOTP",
                                 style = MaterialTheme.typography.labelSmall,
@@ -534,28 +548,26 @@ fun CodeHero(
                     }
                 }
 
-                // Top-left small M3E Pentagon satellite shape hugging the dial rim.
+                // Top-left official M3E Pentagon badge sitting cleanly on top of the dial rim (no black cutout).
                 ExpressiveIconBadge(
                     icon = serviceIcon,
                     size = topBadgeSize,
-                    iconSize = (topBadgeSize.value * 0.44f).dp,
+                    iconSize = (topBadgeSize.value * 0.48f).dp,
                     containerColor = iconBadgeBg,
                     iconTint = iconBadgeFg,
-                    haloColor = surfaceBg,
-                    haloWidth = 2.5.dp,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset(x = badgeInset, y = badgeInset)
                         .testTag("code-icon-badge"),
                 )
 
-                // Bottom-right official Material 3 1.5.0 ContainedLoadingIndicator morphing countdown satellite.
+                // Bottom-right official Material 3 1.5.0 LoadingIndicator morphing countdown sitting cleanly on top (no cutout).
                 if (remaining != null) {
                     MorphCountdown(
                         remaining = remaining,
                         period = period,
                         compact = false,
-                        haloColor = surfaceBg,
+                        isSteam = isSteam,
                         animate = animate,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -566,11 +578,11 @@ fun CodeHero(
             }
 
             // Bottom M3E capsule status/account pill (echoing the reference locked pill).
-            if (account.isNotBlank()) {
+            if (bottomText.isNotBlank()) {
                 val pillShape = MaterialTheme.shapes.small
                 Row(
                     modifier = Modifier
-                        .widthIn(max = (minScreenDp * 0.74f).coerceIn(124f, 174f).dp)
+                        .widthIn(max = (minScreenDp * 0.62f).coerceIn(112f, 166f).dp)
                         .clip(pillShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh, pillShape)
                         .border(
@@ -585,7 +597,7 @@ fun CodeHero(
                         imageVector = when {
                             hidden -> Icons.Rounded.VisibilityOff
                             isSteam -> Icons.Rounded.VerifiedUser
-                            account.contains("@") -> Icons.Rounded.AlternateEmail
+                            bottomText.contains("@") -> Icons.Rounded.AlternateEmail
                             else -> Icons.Rounded.Person
                         },
                         contentDescription = null,
@@ -593,7 +605,7 @@ fun CodeHero(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = account,
+                        text = bottomText,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,

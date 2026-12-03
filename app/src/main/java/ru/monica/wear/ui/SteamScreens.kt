@@ -306,11 +306,13 @@ import ru.monica.wear.utils.StringResolver
         item { WearAction(words("我的市集上架", "My market listings"), enabled = account.hasRealSteamId, icon = Icons.Rounded.Storefront, iconShape = MaterialShapes.Diamond) { openFeature("market") } }
         if (!account.canUseConfirmations) item { WearInfoCard(words("在线功能需要正确的 SteamID、确认密钥及有效会话。可重新从手机同步或登录。", "Online features require the correct SteamID, identity secret and valid session. Sync again or sign in."), icon = Icons.Rounded.VerifiedUser, polygon = MaterialShapes.Cookie6Sided) }
         item { WearAction(words("登录 / 更新会话", "Sign in / refresh session"), icon = Icons.Rounded.VerifiedUser, iconShape = MaterialShapes.Clover4Leaf) { login() } }
-        item { WearAction(words("重命名", "Rename"), icon = Icons.Rounded.Edit, iconShape = MaterialShapes.Pentagon) { input(words("名称", "Name"), account.displayName, false) { title -> actions.run { require(title.isNotBlank()); repository.update { it.copy(vault = it.vault.copy(steamAccounts = it.vault.steamAccounts.map { old -> if (old.id == account.id) old.copy(displayName = title) else old })) } } } } }
+        item { WearAction(words("重命名", "Rename"), icon = Icons.Rounded.Edit, iconShape = MaterialShapes.Pentagon) { input(words("名称", "Name"), account.displayName, false) { title -> actions.run { require(title.isNotBlank()); repository.update { it.copy(vault = it.vault.copy(steamAccounts = it.vault.steamAccounts.map { old -> if (old.id == account.id) old.copy(displayName = title) else old })) }; wearHaptic(view, confirm = true); actions.notify(words("已保存", "Saved")) } } } }
         item { WearAction(words("本机文件夹", "Local folder"), account.watchFolder.ifBlank { words("未分组", "Unfiled") }, icon = Icons.Rounded.Folder, iconShape = MaterialShapes.Arch) {
             input(words("文件夹，留空移到未分组", "Folder; empty for unfiled"), account.watchFolder, false) { value -> actions.run {
                 val target = value.trim(); require(target.length <= 256)
                 repository.update { current -> current.copy(vault = current.vault.copy(steamAccounts = current.vault.steamAccounts.map { if (it.id == account.id) it.copy(watchFolder = target) else it })) }
+                wearHaptic(view, confirm = true)
+                actions.notify(words("已保存", "Saved"))
             } }
         } }
         if (!account.hasRealSteamId) item { WearAction(words("补全 SteamID", "Complete SteamID"), icon = Icons.Rounded.Badge, iconShape = MaterialShapes.Pentagon, tone = WearActionTone.Tertiary) {
@@ -349,24 +351,32 @@ import ru.monica.wear.utils.StringResolver
         return
     }
     val code = runCatching { SteamTotp.generateAuthCode(account.sharedSecret, now) }.getOrNull()
+    val remaining = if (code != null) SteamTotp.secondsRemaining(now) else null
+    val nextCode = if (code != null && remaining != null) runCatching { SteamTotp.generateAuthCode(account.sharedSecret, now + remaining) }.getOrNull() else null
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     WearHorizontalPager(pagerState = pagerState) { page ->
         if (page == 0) {
             // Page 0: Dedicated full-screen Steam Guard rotating M3E dial.
             CodeDialPage(
                 code = if (revealed) code ?: "—" else "•••••",
-                account = "Steam Guard",
-                remaining = if (code != null) SteamTotp.secondsRemaining(now) else null,
+                account = account.accountName.ifBlank { "Steam Guard" },
+                remaining = remaining,
                 issuer = account.displayName,
+                nextCode = nextCode,
                 isSteam = true,
                 hidden = !revealed,
                 errorNote = if (code == null) words("密钥无效 · 左滑操作", "Invalid secret · swipe left") else null,
                 animate = pagerState.currentPage == 0,
                 onDialClick = code?.let { active ->
                     {
-                        copyCode(context, active)
-                        wearHaptic(view, confirm = true)
-                        actions.notify(words("已复制 · 30秒后清除", "Copied · clears in 30s"))
+                        if (!revealed) {
+                            wearHaptic(view)
+                            revealed = true
+                        } else {
+                            copyCode(context, active)
+                            wearHaptic(view, confirm = true)
+                            actions.notify(words("已复制 · 30秒后清除", "Copied · clears in 30s"))
+                        }
                     }
                 },
             )

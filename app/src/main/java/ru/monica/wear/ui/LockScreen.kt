@@ -98,7 +98,7 @@ fun LockScreen(
         0f
     }
 
-    val dialShape = MaterialShapes.Cookie12Sided.toShape()
+    val dialShape = MaterialShapes.Sunny.toShape()
     val pillShape = RoundedCornerShape(14.dp)
 
     // This entry owns its header. A curved clock would overlap the brand when large text scrolls.
@@ -161,8 +161,6 @@ fun LockScreen(
                                 iconSize = 8.dp,
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.primary,
-                                haloColor = MaterialTheme.colorScheme.background,
-                                haloWidth = 1.5.dp,
                                 modifier = Modifier.align(Alignment.TopStart).offset(x = (-1).dp, y = (-1).dp),
                             )
                         }
