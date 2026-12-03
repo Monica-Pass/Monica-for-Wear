@@ -32,7 +32,7 @@ class OtpTransferTest {
         assertEquals(1,high.advancedCounters); assertEquals(entry.id,high.entries.single().id); assertEquals(50L,high.entries.single().counter)
     }
     @Test fun oneBadLineRejectsWholeBatchAndBackupVersionIsChecked() {
-        assertTrue(runCatching { OtpTransfer.parse(OtpTransfer.uri(entry)+"\notpauth://totp/bad?secret=!") }.isFailure)
+        assertTrue(runCatching { OtpTransfer.parse(OtpTransfer.uri(entry)+"\notpauth://totp/bad?secret=JBSWY3DPEHPK3PXP&algorithm=MD5") }.isFailure)
         assertTrue(runCatching { OtpTransfer.parse(OtpTransfer.encode(listOf(entry)).replace("\"version\":1","\"version\":99")) }.isFailure)
     }
     @Test fun syntheticGoogleMigrationImportsAllAndPreservesHotpParameters() {

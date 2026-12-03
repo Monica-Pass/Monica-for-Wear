@@ -97,15 +97,19 @@ class OtpCreationFlowTest {
         enter("Import URI or secret","JBSWY3DPEHPK3PXP")
         saveAndVerify("Synthetic creation","watch@example.test")
     }
-    @Test fun invalidSecretShowsLocalValidationAndKeepsTheDraftForCorrection() {
+    @Test fun blankSecretShowsLocalValidationAndArbitrarySecretSavesLikeAndroid() {
         click("Add code")
         enter("Issuer","Synthetic creation")
-        enter("Secret","!")
         click("Save")
-        rule.onNodeWithText("Invalid secret.",substring=true).assertExists()
+        rule.onNodeWithText("Enter the permanent secret",substring=true).assertExists()
         assertTrue(repository.state.value!!.vault.authenticators.isEmpty())
         click("OK")
-        enter("Secret","JBSWY3DPEHPK3PXP")
-        saveAndVerify("Synthetic creation","")
+        enter("Secret","hello-12345")
+        click("Save")
+        rule.waitUntil(10_000) { repository.state.value!!.vault.authenticators.size==1 }
+        val entry=repository.state.value!!.vault.authenticators.single()
+        assertEquals("Synthetic creation",entry.issuer)
+        assertEquals("hello-12345",entry.secret)
+        assertEquals(6,ru.monica.wear.crypto.OtpGenerator.code(entry,1_700_000_000L).length)
     }
 }

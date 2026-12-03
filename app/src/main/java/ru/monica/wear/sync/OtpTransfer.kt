@@ -64,8 +64,11 @@ object OtpTransfer {
     private fun identity(entry: AuthenticatorEntry): List<String> {
         val secret=when {
             entry.type==OtpType.MOTP -> entry.secret
-            entry.type==OtpType.STEAM && entry.secret.startsWith("steam://",true) -> Base64.getEncoder().encodeToString(Base64.getDecoder().decode(entry.secret.substringAfter("://")))
-            else -> Base64.getEncoder().encodeToString(OtpGenerator.decodeBase32(entry.secret))
+            entry.type==OtpType.STEAM && entry.secret.startsWith("steam://",true) -> runCatching { Base64.getEncoder().encodeToString(Base64.getDecoder().decode(entry.secret.substringAfter("://"))) }.getOrDefault(entry.secret)
+            else -> {
+                val decoded = OtpGenerator.decodeBase32(entry.secret)
+                if (decoded.isNotEmpty()) Base64.getEncoder().encodeToString(decoded) else entry.secret.trim()
+            }
         }
         return listOf(entry.type.name,entry.issuer,entry.account,secret,entry.algorithm.uppercase(java.util.Locale.ROOT),entry.digits.toString(),entry.period.toString(),entry.pin)
     }

@@ -753,7 +753,7 @@ private fun OtpToolsPage(
             WearFormField(
                 label = words("密钥", "Secret"),
                 value = if (draft.secret.isBlank()) "" else "••••••",
-                placeholder = words("必填 · Base32 密钥", "Required · Base32 secret"),
+                placeholder = words("必填 · 输入密钥", "Required · Enter secret"),
                 icon = Icons.Rounded.Key,
                 iconShape = MaterialShapes.Cookie9Sided,
                 secret = true,

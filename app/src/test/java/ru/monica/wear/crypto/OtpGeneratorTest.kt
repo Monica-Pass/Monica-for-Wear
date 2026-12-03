@@ -23,8 +23,18 @@ class OtpGeneratorTest {
             assertEquals(sha512[index],OtpGenerator.totp(k512,t,digits=8,algorithm="SHA512"))
         }
     }
-    @Test fun malformedSecretsAndParametersFail() {
-        listOf("!bad","A","ABC","ABCDEF","MZ","MZXW6YQ2!").forEach { assertTrue(it,runCatching { OtpGenerator.decodeBase32(it) }.isFailure) }
+    @Test fun arbitrarySecretsMatchAndroidAndInvalidParametersFail() {
+        // Matches Monica Android TotpGenerator: lenient Base32 decoding accepts arbitrary non-blank secrets.
+        listOf("hello", "ABC", "ABCDEF", "123456", "my-secret-0189!").forEach { casual ->
+            val generated = OtpGenerator.totp(casual, 1_700_000_000L)
+            assertEquals(casual, 6, generated.length)
+            assertTrue(casual, generated.all(Char::isDigit))
+        }
+        // Secrets with zero Base32 characters fall back to zeroCode / Steam fallback just like Android.
+        assertEquals("000000", OtpGenerator.totp("!!!", 1_700_000_000L))
+        assertEquals("2345B", OtpGenerator.code(AuthenticatorEntry("s", "Steam", "", "!!!", type = OtpType.STEAM, digits = 5), 1_700_000_000L))
+        // Blank secrets and invalid parameters still fail.
+        assertTrue(runCatching { OtpGenerator.hotp("   ", 0) }.isFailure)
         assertTrue(runCatching { OtpGenerator.hotp(secret,-1) }.isFailure)
         assertTrue(runCatching { OtpGenerator.hotp(secret,0,algorithm="MD5") }.isFailure)
         assertTrue(runCatching { OtpGenerator.totp(secret,0,period=0) }.isFailure)

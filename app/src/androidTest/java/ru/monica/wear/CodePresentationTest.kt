@@ -103,7 +103,7 @@ class CodePresentationTest {
         mount(example.copy(digits=8)); assertDigitsFit(); capture("code-eight-digit")
     }
     @Test fun invalidParametersHaveNoCountdownOrPlaceholderDigits() {
-        mount(example.copy(secret="!"))
+        mount(example.copy(period=0))
         rule.onNodeWithTag("code-digits").assertTextEquals("—")
         rule.onNodeWithTag("code-countdown").assertDoesNotExist()
     }
