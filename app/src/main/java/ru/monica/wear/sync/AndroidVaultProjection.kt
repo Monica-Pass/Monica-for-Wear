@@ -9,32 +9,44 @@ import ru.monica.wear.steam.importer.SteamMaFilePayload
 
 /** Only OTP and Steam records survive the authenticated Android snapshot projection. */
 object AndroidVaultProjection {
-    data class Snapshot(val otp: List<AuthenticatorEntry>, val steam: List<SteamAccount>)
+    data class Snapshot(val otp: List<AuthenticatorEntry>, val steam: List<SteamAccount>, val skipped: Int = 0)
     fun parse(items: JSONArray, peer: String): Snapshot {
         val otp = mutableListOf<AuthenticatorEntry>()
         val steam = mutableListOf<SteamAccount>()
+        var skipped = 0
         for (i in 0 until items.length()) {
             val item = items.getJSONObject(i)
             if (item.getBoolean("deleted")) continue
             val record = item.getJSONObject("data")
             val id = "remote:$peer:${item.getString("id")}"
-            when (record.getString("entry_type")) {
+            when (record.optString("entry_type")) {
                 "totp" -> {
-                    val payload = record.getJSONObject("payload")
-                    val raw = payload.get("item_data").let { if (it is JSONObject) it else JSONObject(it as String) }
-                    otp += fromJson(raw, id, record.optString("title"), record.optString("folder"), payload.optString("notes"), record.toString())
-                        .copy(favorite=payload.optBoolean("is_favorite"))
+                    val parsed = runCatching {
+                        val payload = record.getJSONObject("payload")
+                        val raw = payload.get("item_data").let { if (it is JSONObject) it else JSONObject(it as String) }
+                        fromJson(raw, id, record.optString("title"), record.optString("folder"), payload.optString("notes"), record.toString())
+                            .copy(favorite = payload.optBoolean("is_favorite"))
+                    }.getOrNull()
+                    if (parsed != null) otp += parsed else skipped++
                 }
-                "login-otp" -> otp += OtpImport.parse(record.getString("authenticator_key"), id,
-                    record.optString("title"), record.optString("username")).copy(folder=record.optString("folder"))
+                "login-otp" -> {
+                    val parsed = runCatching {
+                        OtpImport.parse(record.getString("authenticator_key"), id, record.optString("title"), record.optString("username"))
+                            .copy(folder = record.optString("folder"))
+                    }.getOrNull()
+                    if (parsed != null) otp += parsed else skipped++
+                }
                 "steam-mafile" -> {
-                    val parsed = SteamMaFileParser().parse(record.getJSONObject("payload").getString("mafile_json"), allowMissingSteamId=true)
-                    steam += account(parsed, stableSteamId(id), record.optString("title").ifBlank { parsed.displayName })
-                        .copy(syncOrigin=peer,watchFolder=record.optString("folder"))
+                    val parsed = runCatching {
+                        val payload = SteamMaFileParser().parse(record.getJSONObject("payload").getString("mafile_json"), allowMissingSteamId = true)
+                        account(payload, stableSteamId(id), record.optString("title").ifBlank { payload.displayName })
+                            .copy(syncOrigin = peer, watchFolder = record.optString("folder"))
+                    }.getOrNull()
+                    if (parsed != null) steam += parsed else skipped++
                 }
             }
         }
-        return Snapshot(otp, steam)
+        return Snapshot(otp, steam, skipped)
     }
     fun stableSteamId(id: String): Long = java.nio.ByteBuffer.wrap(java.security.MessageDigest.getInstance("SHA-256").digest(id.toByteArray())).long and Long.MAX_VALUE
     fun account(p: SteamMaFilePayload, id: Long, title: String = p.displayName) = SteamAccount(

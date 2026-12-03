@@ -143,4 +143,97 @@ class SecurityAndSyncTest {
             replica?.let { NativeLan.call("replica_close","handle" to it) }; root.deleteRecursively()
         }
     }
+    @Test fun projectionSkipsMalformedItemsWithoutAbortingValidRecords() {
+        val items = JSONArray()
+        val validOtp = JSONObject().put("secret", "JBSWY3DPEHPK3PXP").put("issuer", "ValidOtp").put("otpType", "TOTP")
+        items.put(JSONObject().put("id", "good-1").put("deleted", false).put("data",
+            JSONObject().put("entry_type", "totp").put("title", "ValidOtp").put("payload", JSONObject().put("item_data", validOtp.toString()))))
+        // Corrupted JSON in item_data must be skipped instead of aborting the whole sync.
+        items.put(JSONObject().put("id", "bad-1").put("deleted", false).put("data",
+            JSONObject().put("entry_type", "totp").put("title", "BrokenOtp").put("payload", JSONObject().put("item_data", "{not-json"))))
+        // Unsupported/corrupted Steam maFile must also be skipped cleanly.
+        items.put(JSONObject().put("id", "bad-2").put("deleted", false).put("data",
+            JSONObject().put("entry_type", "steam-mafile").put("title", "BrokenSteam").put("payload", JSONObject().put("mafile_json", "{}"))))
+        items.put(JSONObject().put("id", "good-2").put("deleted", false).put("data",
+            JSONObject().put("entry_type", "login-otp").put("title", "ValidLogin").put("username", "bob").put("authenticator_key", "JBSWY3DPEHPK3PXP")))
+        val snapshot = AndroidVaultProjection.parse(items, "phone-1")
+        assertEquals(2, snapshot.otp.size)
+        assertEquals(0, snapshot.steam.size)
+        assertEquals(2, snapshot.skipped)
+    }
+    @Test fun watchListenerAdvertisesSyncRequestAndConnectsViaManualInvitation()=runBlocking {
+        val root=File(context.cacheDir,"listener-test-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+        val repo=WearRepository(isolated(File(root,"store"))); repo.load()
+        // Make watch deviceId lexicographically greater than phone ("phone-a") so watch acts as listener.
+        repo.update { it.copy(deviceId = "z-watch-listener") }
+        val controller=WearLanSync(context,repo); var replica: Long?=null; val jobs=mutableListOf<Long>()
+        try {
+            replica=NativeLan.call("replica_open","path" to File(root,"phone.replica").path,"key" to WearState.randomKey(),"device_id" to "phone-a").getLong("handle")
+            NativeLan.call("replica_scan_begin","handle" to replica,"scopes" to JSONArray().put("vault"))
+            val raw=JSONObject().put("secret","JBSWY3DPEHPK3PXP").put("issuer","ListenerFixture").put("otpType","TOTP")
+            val data=JSONObject().put("entry_type","totp").put("title","ListenerFixture").put("folder","").put("payload",JSONObject().put("item_data",raw.toString()))
+            val entry=JSONObject().put("local_id","otp").put("global_id","otp-listener").put("scope","vault").put("guard","v1").put("deleted",false).put("data",data)
+            NativeLan.call("replica_scan_batch","handle" to replica,"entries" to JSONArray().put(entry)); NativeLan.call("replica_scan_end","handle" to replica)
+            val out=File(root,"out").apply { mkdirs() }
+            val exported=NativeLan.call("replica_export","handle" to replica,"path" to File(out,"changes.mdbxsync").path)
+            fun device(mode: String,revision: String,pair: String="")=JSONObject().put("device_id","phone-a").put("name","PhoneA").put("content_type","vault").put("vault_content_version",2).put("sync_mode",mode).put("revision",revision).put("pair_id",pair)
+
+            // 1. Pair using watch's connectWithInvitation() against a phone-hosted pairing listener.
+            val phonePair=NativeLan.call("start","protocol" to 2,"listen_address" to "127.0.0.1","vault_id" to "monica-passwords-v1","outgoing_directory" to out.path,"incoming_directory" to File(root,"pair-in").path,"content_key" to exported.getString("content_key"),"device" to device("bidirectional","pairing-only-v1"))
+            val pairHandle=phonePair.getLong("handle"); jobs+=pairHandle
+            controller.connectWithInvitation("monica-lan:2:127.0.0.1:${phonePair.getInt("port")}:${phonePair.getString("code")}")
+            var ack=false
+            withTimeout(20_000) { while(true) {
+                val phase=NativeLan.call("progress","handle" to pairHandle).getString("phase")
+                if(phase=="received" && !ack) { NativeLan.call("acknowledge","handle" to pairHandle,"success" to true); ack=true }
+                check(phase!="failed" && controller.state.value.phase!=SyncPhase.Failed) { "pair_failed_${controller.state.value}" }
+                if(phase=="completed" && controller.state.value.phase==SyncPhase.Complete) break
+                delay(30)
+            } }
+            NativeLan.call("release","handle" to pairHandle); jobs.remove(pairHandle)
+            val trust=repo.state.value!!.phones.single()
+            assertEquals("phone-a", trust.deviceId)
+
+            // 2. Non-local manual IP override must fail fast with local_network_only.
+            controller.synchronize(trust, overrideAddress = "8.8.8.8")
+            withTimeout(5_000) { while(controller.state.value.phase != SyncPhase.Failed) delay(20) }
+            assertEquals("local_network_only", controller.state.value.message)
+
+            // 3. Watch starts as listener (z-watch-listener > phone-a); phone discovers watch's revision with non-zero sync_request and connects.
+            controller.synchronize(trust, overrideAddress = "127.0.0.1")
+            val discovered=withTimeout(15_000) {
+                var match: JSONObject?=null
+                while(match==null) {
+                    val found=NativeLan.call("discover","targets" to JSONArray().put("127.0.0.1"),"multicast" to false,"broadcast" to false).getJSONArray("devices")
+                    match=(0 until found.length()).map(found::getJSONObject).firstOrNull {
+                        it.optString("device_id")=="z-watch-listener" && it.optString("session")==trust.pairId && it.optBoolean("trusted")
+                    }
+                    if(match==null) delay(100)
+                }
+                match
+            }
+            val revParts = discovered.optString("revision").split(':')
+            assertEquals(4, revParts.size)
+            assertEquals("wear-receive-v1", revParts[0])
+            assertTrue("sync_request must be positive", (revParts[3].toLongOrNull() ?: 0L) > 0L)
+
+            val sender=NativeLan.call("connect","protocol" to 2,"vault_id" to "monica-passwords-v1","invitation" to "monica-lan:2:127.0.0.1:${discovered.getInt("port")}:${trust.key}","expected_device_id" to "z-watch-listener","outgoing_directory" to out.path,"incoming_directory" to File(root,"send-in").path,"content_key" to exported.getString("content_key"),"device" to device("send_only","rev-2",trust.pairId)).getLong("handle")
+            jobs+=sender
+            var ack2=false
+            withTimeout(20_000) { while(true) {
+                val phase=NativeLan.call("progress","handle" to sender).getString("phase")
+                if(phase=="received" && !ack2) { NativeLan.call("acknowledge","handle" to sender,"success" to true); ack2=true }
+                check(phase!="failed" && controller.state.value.phase!=SyncPhase.Failed) { "sync_failed_${controller.state.value}" }
+                if(phase=="completed" && controller.state.value.phase==SyncPhase.Complete) break
+                delay(30)
+            } }
+            assertEquals("ListenerFixture", repo.state.value!!.vault.authenticators.single().issuer)
+            assertEquals(1, controller.state.value.syncedOtp)
+        } finally {
+            controller.cancel(); controller.stopPresence(); delay(300)
+            jobs.forEach { NativeLan.call("cancel","handle" to it) }
+            for(handle in jobs) { for(attempt in 0..100) { if(runCatching { NativeLan.call("release","handle" to handle) }.isSuccess)break; delay(20) } }
+            replica?.let { NativeLan.call("replica_close","handle" to it) }; root.deleteRecursively()
+        }
+    }
 }

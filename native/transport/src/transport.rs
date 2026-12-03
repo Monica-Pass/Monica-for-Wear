@@ -67,7 +67,7 @@ pub(super) fn connect(
             p.phase = "connecting";
             p.connection_attempt += 1;
         });
-        let stream = match TcpStream::connect_timeout(&address, Duration::from_secs(2)) {
+        let stream = match network::connect(&address, &prepared.network_bindings) {
             Ok(stream) => stream,
             Err(_) => continue,
         };
@@ -354,7 +354,7 @@ fn exchange(channel: &mut Channel<'_>, prepared: Prepared, job: &Job, host: bool
     let mut remote: Manifest =
         serde_json::from_slice(&remote_bytes).map_err(|_| "invalid_manifest")?;
     validate_manifest(&remote)?;
-    if remote.files.iter().map(|file| file.size).sum::<u64>() > 128 * 1024 * 1024 {
+    if remote.files.iter().map(|file| file.size).sum::<u64>() > 256 * 1024 * 1024 {
         return Err("wear_transfer_limit");
     }
     if local.version != remote.version {

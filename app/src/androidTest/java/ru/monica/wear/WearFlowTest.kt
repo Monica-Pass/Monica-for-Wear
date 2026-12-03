@@ -249,6 +249,23 @@ class WearFlowTest {
         rule.waitForIdle()
         scrollTo("WiFi sync").performClick()
         scrollTo("Pair new phone").assertExists()
+        scrollTo("Connect with link").assertExists()
+    }
+    @Test fun pairedPhoneShowsExplicitManualSyncControls() {
+        runBlocking {
+            repository.update {
+                it.copy(
+                    vault = WearVault(),
+                    phones = listOf(TrustedPhone("phone-v2309a", "V2309A", "pair-1", WearState.randomKey(), "192.168.1.5")),
+                )
+            }
+        }
+        rule.waitForIdle()
+        scrollTo("WiFi sync").performClick()
+        scrollTo("Receive now · V2309A").assertExists()
+        scrollTo("Receive via IP · V2309A").assertExists()
+        scrollTo("Pair new phone").assertExists()
+        scrollTo("Connect with link").assertExists()
     }
     @Test fun steamQrGenerationCanBeCancelledImmediately() {
         swipeToLeftPage()
