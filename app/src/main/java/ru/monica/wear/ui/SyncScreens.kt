@@ -58,6 +58,7 @@ import ru.monica.wear.sync.WearLanSync
     val actions=LocalActions.current
     DisposableEffect(Unit) { onDispose { sync.cancel() } }
     val active = progress.phase in listOf(SyncPhase.Connecting, SyncPhase.Receiving, SyncPhase.Applying, SyncPhase.Pairing)
+    KeepScreenOn(active || progress.invitation.isNotBlank())
 
     WearPage(
         title = words("WiFi 同步","WiFi sync"),
@@ -163,6 +164,7 @@ import ru.monica.wear.sync.WearLanSync
 }
 
 @Composable fun PairingQr(value: String, description: String=words("一次性配对二维码","One-time pairing QR code")) {
+    KeepScreenOn(true)
     val configuration=LocalConfiguration.current
     val size=minOf(136f,minOf(configuration.screenWidthDp,configuration.screenHeightDp)*0.58f).dp
     val bitmap=remember(value) { runCatching {

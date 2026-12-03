@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
@@ -45,9 +47,11 @@ import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.material3.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.monica.wear.MonicaApplication
 import ru.monica.wear.model.WearState
+import ru.monica.wear.model.isSteamFavorite
 import ru.monica.wear.steam.SteamController
 import ru.monica.wear.steam.core.SteamIdentityConverter
 import ru.monica.wear.steam.core.SteamTotp
@@ -171,6 +175,7 @@ import ru.monica.wear.utils.StringResolver
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable internal fun SteamToolsPage(
     account: SteamAccount,
+    state: WearState,
     repository: WearRepository,
     steam: SteamController,
     now: Long,
@@ -183,9 +188,12 @@ import ru.monica.wear.utils.StringResolver
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val actions = LocalActions.current
     val input = rememberWatchInput()
     val app = context.applicationContext as MonicaApplication
+    val fav = state.isSteamFavorite(account)
+    var togglingFav by remember(account.id) { mutableStateOf(false) }
     var exportAccount by remember { mutableStateOf<SteamAccount?>(null) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         app.endDocumentInteraction()
@@ -212,7 +220,7 @@ import ru.monica.wear.utils.StringResolver
         item(key = "__steam_quick_group__") {
             val copySrc = remember { MutableInteractionSource() }
             val visSrc = remember { MutableInteractionSource() }
-            val confSrc = remember { MutableInteractionSource() }
+            val favSrc = remember { MutableInteractionSource() }
             ButtonGroup(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 FilledIconButton(
                     onClick = {
@@ -253,13 +261,41 @@ import ru.monica.wear.utils.StringResolver
                     Icon(if (revealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = words("切换令牌显示", "Toggle Guard visibility"))
                 }
                 FilledTonalIconButton(
-                    onClick = { openFeature("confirmations") },
-                    enabled = account.canUseConfirmations,
-                    modifier = Modifier.weight(1f).animateWidth(confSrc),
-                    interactionSource = confSrc,
+                    onClick = {
+                        if (!togglingFav) {
+                            togglingFav = true
+                            val nextFav = !fav
+                            wearHaptic(view)
+                            scope.launch {
+                                try {
+                                    repository.update {
+                                        it.copy(favoriteOverrides = it.favoriteOverrides + ("steam:${account.id}" to !it.isSteamFavorite(account)))
+                                    }
+                                    actions.notify(if (nextFav) words("已收藏", "Favorited") else words("已取消收藏", "Unfavorited"))
+                                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                    throw cancel
+                                } catch (_: Exception) {
+                                    actions.message = words("收藏保存失败，请重试。", "Could not save favorite. Retry.")
+                                } finally {
+                                    togglingFav = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !togglingFav,
+                    modifier = Modifier.weight(1f).animateWidth(favSrc),
+                    interactionSource = favSrc,
                     shapes = IconButtonDefaults.animatedShapes(),
+                    colors = if (fav) {
+                        IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.tertiary,
+                        )
+                    } else {
+                        IconButtonDefaults.filledTonalIconButtonColors()
+                    },
                 ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = words("快捷打开交易确认", "Quick open confirmations"))
+                    Icon(if (fav) Icons.Rounded.Star else Icons.Rounded.StarOutline, contentDescription = words("切换 Steam 收藏", "Toggle Steam favorite"))
                 }
             }
         }
@@ -338,6 +374,7 @@ import ru.monica.wear.utils.StringResolver
             // Page 1 (swipe left): Steam Guard tools & online actions.
             SteamToolsPage(
                 account = account,
+                state = state,
                 repository = repository,
                 steam = steam,
                 now = now,
@@ -406,7 +443,7 @@ import ru.monica.wear.utils.StringResolver
                 tone = if(approve) WearActionTone.Tertiary else WearActionTone.Error,
             ) { input(words("二维码链接","QR link"),"",false) { value ->
                 val challenge=SteamQrChallenge.parse(value)
-                if(challenge==null) actions.message=words("Steam 二维码链接无效","Invalid Steam QR link") else actions.run {
+                if(challenge==null) actions.message=words("Steam 二维码链接无效","Invalid Steam QR link") else actions.run(cancellable = true) {
                     val info=steam.withAccount(id) { steam.logins.sessionInfo(it,challenge.clientId) }; requireNotNull(info)
                     actions.ask(if(approve) words("批准二维码登录？","Approve QR login?") else words("拒绝二维码登录？","Deny QR login?"),info.deviceName+"\n"+info.location+"\n"+info.ip) { check(steam.withAccount(id) { steam.logins.respondToQr(it,challenge,approve) }); revision++ }
                 }

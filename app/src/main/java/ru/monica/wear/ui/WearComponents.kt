@@ -61,6 +61,17 @@ internal fun wearHaptic(view: android.view.View, confirm: Boolean = false) {
     runCatching { view.performHapticFeedback(flag) }
 }
 
+@Composable
+internal fun KeepScreenOn(enabled: Boolean = true) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view, enabled) {
+        if (!enabled) return@DisposableEffect onDispose {}
+        val previous = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = previous }
+    }
+}
+
 enum class WearActionTone {
     Default,
     Tertiary,

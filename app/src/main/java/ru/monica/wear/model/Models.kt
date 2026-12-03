@@ -36,6 +36,7 @@ data class WearState(
 }
 
 fun WearState.isFavorite(entry: AuthenticatorEntry): Boolean = favoriteOverrides[entry.id] ?: (entry.favorite || entry.id in localFavorites)
+fun WearState.isSteamFavorite(account: SteamAccount): Boolean = favoriteOverrides["steam:${account.id}"] ?: false
 enum class SyncPhase { Idle, Discovering, Pairing, Connecting, Receiving, Reviewing, Applying, Complete, Failed }
 data class SyncState(val phase: SyncPhase = SyncPhase.Idle, val invitation: String = "", val transferred: Long = 0, val total: Long = 0, val message: String = "", val deletions: Int = 0)
 

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -125,12 +126,12 @@ private sealed interface DialItem {
         .sortedWith(compareByDescending<AuthenticatorEntry> { state.isFavorite(it) }.thenBy { it.issuer.lowercase() }.thenBy { it.id })
     val steamAccounts = state.vault.steamAccounts
         .filter {
-            !favoriteOnly &&
+            (!favoriteOnly || state.isSteamFavorite(it)) &&
                 (type == null || type == OtpType.STEAM) &&
                 (query.isBlank() || "${it.displayName} ${it.accountName} ${it.visibleSteamId}".contains(query, true)) &&
                 (folder.isBlank() || it.watchFolder == folder)
         }
-        .sortedWith(compareBy<SteamAccount> { it.sortOrder }.thenBy { it.displayName.lowercase() }.thenBy { it.id })
+        .sortedWith(compareByDescending<SteamAccount> { state.isSteamFavorite(it) }.thenBy { it.sortOrder }.thenBy { it.displayName.lowercase() }.thenBy { it.id })
     val totalCount = state.vault.authenticators.size + state.vault.steamAccounts.size
 
     WearPage(
@@ -138,6 +139,47 @@ private sealed interface DialItem {
         headerIcon = Icons.Rounded.VpnKey,
         headerShape = MaterialShapes.Cookie9Sided,
     ) {
+        if (totalCount > 0) {
+            item(key = "__otp_list_top_actions__") {
+                val searchSrc = remember { MutableInteractionSource() }
+                val addSrc = remember { MutableInteractionSource() }
+                val menuSrc = remember { MutableInteractionSource() }
+                ButtonGroup(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    FilledTonalIconButton(
+                        onClick = { input(words("名称或账号", "Name or account"), query, false) { query = it } },
+                        modifier = Modifier.weight(1f).animateWidth(searchSrc),
+                        interactionSource = searchSrc,
+                        shapes = IconButtonDefaults.animatedShapes(),
+                        colors = if (query.isNotBlank()) {
+                            IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.tertiary,
+                            )
+                        } else {
+                            IconButtonDefaults.filledTonalIconButtonColors()
+                        },
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = words("快速搜索", "Quick search"))
+                    }
+                    FilledIconButton(
+                        onClick = { edit("new") },
+                        modifier = Modifier.weight(1f).animateWidth(addSrc),
+                        interactionSource = addSrc,
+                        shapes = IconButtonDefaults.animatedShapes(),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = words("快捷添加验证码", "Quick add code"))
+                    }
+                    FilledTonalIconButton(
+                        onClick = menu,
+                        modifier = Modifier.weight(1f).animateWidth(menuSrc),
+                        interactionSource = menuSrc,
+                        shapes = IconButtonDefaults.animatedShapes(),
+                    ) {
+                        Icon(Icons.Rounded.Apps, contentDescription = words("打开 Monica 菜单", "Open Monica menu"))
+                    }
+                }
+            }
+        }
         items(entries, key = { "otp:${it.id}" }) { entry ->
             val code = if (state.hiddenCodes) "••••••" else runCatching { OtpGenerator.code(entry, now) }.getOrNull()
             val spec = LocalWearTransformationSpec.current
@@ -164,7 +206,7 @@ private sealed interface DialItem {
                 remaining = if (code != null) SteamTotp.secondsRemaining(now) else null,
                 period = 30,
                 type = OtpType.STEAM,
-                favorite = false,
+                favorite = state.isSteamFavorite(account),
                 animate = animate,
                 modifier = if (spec != null) Modifier.transformedHeight(this, spec) else Modifier,
                 transformation = spec?.let { SurfaceTransformation(it) },
@@ -253,6 +295,8 @@ fun OtpHub(
     state: WearState,
     repository: WearRepository,
     steam: SteamController,
+    focusKey: String? = null,
+    onFocusConsumed: () -> Unit = {},
     openMenu: () -> Unit,
     openSync: () -> Unit,
     edit: (String) -> Unit,
@@ -269,9 +313,19 @@ fun OtpHub(
             )
             .map { DialItem.Otp(it) }
         val steams = state.vault.steamAccounts
-            .sortedWith(compareBy<SteamAccount> { it.sortOrder }.thenBy { it.displayName.lowercase() }.thenBy { it.id })
+            .sortedWith(
+                compareByDescending<SteamAccount> { state.isSteamFavorite(it) }
+                    .thenBy { it.sortOrder }
+                    .thenBy { it.displayName.lowercase() }
+                    .thenBy { it.id }
+            )
             .map { DialItem.Steam(it) }
-        otps + steams
+        (otps + steams).sortedByDescending { item ->
+            when (item) {
+                is DialItem.Otp -> state.isFavorite(item.entry)
+                is DialItem.Steam -> state.isSteamFavorite(item.account)
+            }
+        }
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -337,6 +391,16 @@ fun OtpHub(
         ?: allItems[verticalPager.currentPage.coerceIn(0, allItems.lastIndex)]
 
     val hubPager = rememberPagerState(initialPage = 1, pageCount = { 3 })
+    LaunchedEffect(focusKey, allItems) {
+        if (focusKey == null) return@LaunchedEffect
+        val idx = allItems.indexOfFirst { it.key == focusKey }
+        if (idx >= 0) {
+            activeItemKey = focusKey
+            if (verticalPager.currentPage != idx) verticalPager.scrollToPage(idx)
+            if (hubPager.currentPage != 1) hubPager.animateScrollToPage(1)
+            onFocusConsumed()
+        }
+    }
     WearHorizontalPager(pagerState = hubPager, enableEdgeDismiss = false, homePage = 1) { page ->
         when (page) {
             0 -> {
@@ -441,6 +505,7 @@ fun OtpHub(
                     is DialItem.Steam -> {
                         SteamToolsPage(
                             account = currentItem.account,
+                            state = state,
                             repository = repository,
                             steam = steam,
                             now = now,
@@ -707,7 +772,7 @@ private fun OtpToolsPage(
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable fun OtpEditor(original: AuthenticatorEntry?, repository: WearRepository, saved: () -> Unit) {
+@Composable fun OtpEditor(original: AuthenticatorEntry?, repository: WearRepository, saved: (String) -> Unit) {
     var draft by remember(original?.id) { mutableStateOf(original ?: AuthenticatorEntry(java.util.UUID.randomUUID().toString(), "", "", "")) }
     val input = rememberWatchInput()
     val actions = LocalActions.current
@@ -855,7 +920,7 @@ private fun OtpToolsPage(
                         else words("无法写入本机存储，草稿已保留。请检查可用空间后重试。", "Could not write to local storage. Your draft is kept. Check available space and retry.")
                         return@run
                     }
-                    saved()
+                    saved(draft.id)
                 }
             }
         }

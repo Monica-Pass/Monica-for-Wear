@@ -123,8 +123,8 @@ internal fun money(minor: Long, currency: Int): String = "${java.math.BigDecimal
         item { WearAction(words("上架操作记录","Sale attempt history"),icon=Icons.Rounded.History,iconShape=MaterialShapes.Arch) { history() } }
         if(stacks.isEmpty() && !loading && !failed) item { EmptyMessage(words("库存为空","Inventory is empty"),"",icon=Icons.Rounded.Inventory2,polygon=MaterialShapes.Gem,tone=WearActionTone.Tertiary) }
         if(loading) item { WearPillNote(words("正在加载…","Loading…"),icon=Icons.Rounded.Refresh) }
-        if(more) item { WearAction(words("加载更多","Load more"),enabled=!loading,icon=Icons.Rounded.MoreHoriz,iconShape=MaterialShapes.Cookie4Sided) { actions.run { load(false) } } }
-        item { WearAction(words("刷新库存","Refresh inventory"),enabled=!loading,icon=Icons.Rounded.Refresh,iconShape=MaterialShapes.Sunny) { actions.run { load(true) } } }
+        if(more) item { WearAction(words("加载更多","Load more"),enabled=!loading,icon=Icons.Rounded.MoreHoriz,iconShape=MaterialShapes.Cookie4Sided) { actions.run(cancellable = true) { load(false) } } }
+        item { WearAction(words("刷新库存","Refresh inventory"),enabled=!loading,icon=Icons.Rounded.Refresh,iconShape=MaterialShapes.Sunny) { actions.run(cancellable = true) { load(true) } } }
         item { WearAction(words("选择其他游戏","Choose another game"),icon=Icons.Rounded.SportsEsports,iconShape=MaterialShapes.Clover4Leaf) { back() } }
     }
 }

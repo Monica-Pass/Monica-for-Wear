@@ -266,4 +266,69 @@ class WearFlowTest {
         }
         scrollTo("Sign in with QR").assertExists()
     }
+    @Test fun otpListTopQuickActionsOpenMenuImmediately() {
+        swipeToLeftPage()
+        rule.onNodeWithContentDescription("Quick search").assertExists()
+        rule.onNodeWithContentDescription("Quick add code").assertExists()
+        rule.onNodeWithContentDescription("Open Monica menu").performClick()
+        scrollTo("WiFi sync").assertExists()
+    }
+    @Test fun steamFavoritePinsAccountToTopAndShowsInFavoritesFilter() {
+        val steamAccount = SteamAccount(
+            id = 77L,
+            steamId = "76561198000000077",
+            accountName = "steam_fav",
+            displayName = "SteamFav",
+            deviceId = "android:test-77",
+            sharedSecret = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=",
+            identitySecret = "id_sec",
+            revocationCode = "R77777",
+            tokenGid = null,
+            accessToken = "tok",
+            refreshToken = "ref",
+            steamLoginSecure = null,
+            rawSteamGuardJson = "{}",
+            selected = false,
+            sortOrder = 0,
+            createdAt = 1L,
+            updatedAt = 1L,
+        )
+        runBlocking {
+            repository.update {
+                it.copy(
+                    vault = WearVault(
+                        authenticators = listOf(
+                            AuthenticatorEntry("a", "Alpha", "alpha@example.test", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"),
+                        ),
+                        steamAccounts = listOf(steamAccount),
+                    )
+                )
+            }
+        }
+        rule.waitForIdle()
+        // Swipe up to Steam Guard dial, then left to SteamToolsPage and toggle Favorite.
+        rule.onRoot().performTouchInput { swipeUp(startY = height * 0.8f, endY = height * 0.2f) }
+        rule.waitForIdle()
+        rule.onNodeWithText("steam_fav").assertIsDisplayed()
+        swipeToTools()
+        rule.onNodeWithContentDescription("Toggle Steam favorite").performClick()
+        rule.waitUntil(5_000) { repository.state.value!!.isSteamFavorite(steamAccount) }
+        // Return to Page 1 dial -> SteamFav is now pinned at index 0 (swiping down stays on steam_fav).
+        swipeToLeftPage()
+        rule.onNodeWithText("steam_fav").assertIsDisplayed()
+        rule.onRoot().performTouchInput { swipeDown(startY = height * 0.2f, endY = height * 0.8f) }
+        rule.waitForIdle()
+        rule.onNodeWithText("steam_fav").assertIsDisplayed()
+        // Return to Page 0 Codes list and turn on Favorites filter: SteamFav must appear, Alpha hidden.
+        swipeToLeftPage()
+        scrollTo("All codes").performClick()
+        rule.waitForIdle()
+        repeat(6) {
+            if (rule.onAllNodesWithText("SteamFav").fetchSemanticsNodes().isNotEmpty()) return@repeat
+            rule.onRoot().performTouchInput { swipeDown(startY = centerY - height * 0.25f, endY = centerY + height * 0.25f) }
+            rule.waitForIdle()
+        }
+        rule.onNodeWithText("SteamFav").assertExists()
+        rule.onNodeWithText("Alpha").assertDoesNotExist()
+    }
 }

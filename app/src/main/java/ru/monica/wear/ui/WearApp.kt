@@ -31,6 +31,7 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +62,7 @@ import ru.monica.wear.sync.WearLanSync
     val scope=rememberCoroutineScope()
     val actions=remember { UiActions(scope,verify) }
     val liveState by rememberUpdatedState(state)
+    var pendingFocusKey by rememberSaveable { mutableStateOf<String?>(null) }
     CompositionLocalProvider(
         LocalActions provides actions,
         LocalSwipeToDismissBoxState provides swipeState,
@@ -77,6 +79,8 @@ import ru.monica.wear.sync.WearLanSync
                         state = current,
                         repository = repository,
                         steam = steam,
+                        focusKey = pendingFocusKey,
+                        onFocusConsumed = { pendingFocusKey = null },
                         openMenu = { nav.navigate("menu") },
                         openSync = { nav.navigate("sync") },
                         edit = { nav.navigate("edit/${Uri.encode(it)}") },
@@ -98,7 +102,15 @@ import ru.monica.wear.sync.WearLanSync
                     if(entry!=null) OtpDetail(entry,current,repository,{ nav.navigate("edit/${Uri.encode(entry.id)}") },{ nav.popBackStack() })
                     else WearPage(words("验证码不存在","Code unavailable"),headerIcon=Icons.Rounded.WarningAmber,headerShape=MaterialShapes.SoftBurst,headerTone=WearActionTone.Error) { item { WearAction(words("返回","Back"),icon=Icons.AutoMirrored.Rounded.ArrowBack,iconShape=MaterialShapes.Arch) { nav.popBackStack() } } }
                 }
-                composable("edit/{id}") { back -> val current = liveState; val id=back.arguments?.getString("id"); OtpEditor(current.vault.authenticators.firstOrNull { it.id==id },repository) { nav.popBackStack() } }
+                composable("edit/{id}") { back ->
+                    val current = liveState
+                    val id = back.arguments?.getString("id")
+                    val existing = current.vault.authenticators.firstOrNull { it.id == id }
+                    OtpEditor(existing, repository) { savedId ->
+                        if (existing == null) pendingFocusKey = "otp:$savedId"
+                        nav.popBackStack()
+                    }
+                }
                 composable("menu") {
                     val current = liveState
                     MonicaMenuPage(
