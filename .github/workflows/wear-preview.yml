@@ -285,7 +285,7 @@ jobs:
             cp "$apk" "$target"
             mib="$(awk -v b="$(stat -c '%s' "$target")" 'BEGIN { printf "%.2f", b / 1048576 }')"
             sha="$(sha256sum "$target" | awk '{print $1}')"
-            rows="${rows}| \`$(basename "$target")\` | ${mib} MiB | \`${sha:0:16}\` |"$'\n'
+            rows="${rows}> | \`$(basename "$target")\` | ${mib} MiB | \`${sha:0:16}\` |"$'\n'
           done
           test -n "$rows" || { echo "::error title=No APKs staged::dist is empty."; exit 1; }
           ls -l dist
