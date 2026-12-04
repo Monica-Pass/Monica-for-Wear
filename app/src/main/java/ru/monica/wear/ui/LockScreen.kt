@@ -112,7 +112,7 @@ fun LockScreen(
                     .rotaryScrollable(RotaryScrollableDefaults.behavior(scrollableState = scroll), remember { FocusRequester() })
                     .verticalScroll(scroll)
                     .heightIn(min = viewportHeight)
-                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                    .padding(horizontal = 22.dp, vertical = if (largeText || readError) 22.dp else 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {

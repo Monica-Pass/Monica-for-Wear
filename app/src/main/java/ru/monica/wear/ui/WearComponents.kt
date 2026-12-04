@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -225,6 +226,39 @@ fun WearVerticalPager(
     }
 }
 
+internal data class WearPageInsets(
+    val horizontalDp: Float,
+    val topDp: Float,
+    val bottomDp: Float,
+)
+
+/**
+ * Responsive round-watch buffer insets for WearPage lists so scrolling all the way to the top
+ * or bottom keeps the topmost header/item and bottommost action completely clear of TimeText,
+ * bottom page indicators, and the narrow circular screen arcs.
+ */
+internal fun wearPageInsetsFor(
+    viewportWidthDp: Float,
+    viewportHeightDp: Float,
+    compactHeader: Boolean,
+    hasEdgeButton: Boolean,
+): WearPageInsets {
+    val safeWidth = viewportWidthDp.coerceAtLeast(160f)
+    val safeHeight = viewportHeightDp.coerceAtLeast(160f)
+    val horizontal = (safeWidth * 0.052f).coerceIn(10f, 12.5f)
+    val top = if (compactHeader) {
+        (safeHeight * 0.23f).coerceIn(44f, 56f)
+    } else {
+        (safeHeight * 0.18f).coerceIn(36f, 46f)
+    }
+    val bottom = if (hasEdgeButton) {
+        (safeHeight * 0.32f).coerceIn(66f, 82f)
+    } else {
+        (safeHeight * 0.28f).coerceIn(56f, 72f)
+    }
+    return WearPageInsets(horizontalDp = horizontal, topDp = top, bottomDp = bottom)
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WearPage(
@@ -239,29 +273,40 @@ fun WearPage(
 ) {
     val state = rememberTransformingLazyColumnState(initialAnchorItemIndex = initialAnchorItemIndex)
     val transformationSpec = rememberTransformationSpec()
-    val horizontalPadding = 10.dp
-    val basePadding = PaddingValues(
-        start = horizontalPadding,
-        end = horizontalPadding,
-        top = if (compactHeader) 25.dp else 26.dp,
-        bottom = if (edgeButton != null) 56.dp else 44.dp,
-    )
+    val configuration = LocalConfiguration.current
 
-    CompositionLocalProvider(LocalWearTransformationSpec provides transformationSpec) {
-        if (edgeButton != null) {
-            ScreenScaffold(
-                scrollState = state,
-                contentPadding = basePadding,
-                edgeButton = edgeButton,
-            ) { padding ->
-                WearTransformingList(state, padding, title, compactHeader, headerIcon, headerShape, headerTone, transformationSpec, content)
-            }
-        } else {
-            ScreenScaffold(
-                scrollState = state,
-                contentPadding = basePadding,
-            ) { padding ->
-                WearTransformingList(state, padding, title, compactHeader, headerIcon, headerShape, headerTone, transformationSpec, content)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewportWidth = if (maxWidth.value.isFinite() && maxWidth > 0.dp) maxWidth.value else configuration.screenWidthDp.toFloat()
+        val viewportHeight = if (maxHeight.value.isFinite() && maxHeight > 0.dp) maxHeight.value else configuration.screenHeightDp.toFloat()
+        val insets = wearPageInsetsFor(
+            viewportWidthDp = viewportWidth,
+            viewportHeightDp = viewportHeight,
+            compactHeader = compactHeader,
+            hasEdgeButton = edgeButton != null,
+        )
+        val basePadding = PaddingValues(
+            start = insets.horizontalDp.dp,
+            end = insets.horizontalDp.dp,
+            top = insets.topDp.dp,
+            bottom = insets.bottomDp.dp,
+        )
+
+        CompositionLocalProvider(LocalWearTransformationSpec provides transformationSpec) {
+            if (edgeButton != null) {
+                ScreenScaffold(
+                    scrollState = state,
+                    contentPadding = basePadding,
+                    edgeButton = edgeButton,
+                ) { padding ->
+                    WearTransformingList(state, padding, title, compactHeader, headerIcon, headerShape, headerTone, transformationSpec, content)
+                }
+            } else {
+                ScreenScaffold(
+                    scrollState = state,
+                    contentPadding = basePadding,
+                ) { padding ->
+                    WearTransformingList(state, padding, title, compactHeader, headerIcon, headerShape, headerTone, transformationSpec, content)
+                }
             }
         }
     }
@@ -293,7 +338,7 @@ private fun WearTransformingList(
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
-                    contentPadding = PaddingValues(top = 0.dp, bottom = 4.dp, start = 8.dp, end = 8.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 6.dp, start = 14.dp, end = 14.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

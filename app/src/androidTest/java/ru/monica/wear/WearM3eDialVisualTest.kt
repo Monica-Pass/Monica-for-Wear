@@ -151,6 +151,70 @@ class WearM3eDialVisualTest {
         assertTrue("Center scalloped dial must rotate across animation frames (unique=${dialHashes.size})", dialHashes.size >= 5)
     }
 
+    @Test fun scrollableListTopHeaderStaysCompletelyInsideRoundWatchAfterScrollingBackToTop() {
+        val manyEntries = (1..10).map { i ->
+            AuthenticatorEntry(
+                id = "code-$i",
+                issuer = "Service %02d".format(i),
+                account = "user$i@example.test",
+                secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+            )
+        }
+        val state = WearState(vault = WearVault(authenticators = manyEntries))
+        rule.setContent {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                RoundWatchFrame(192.dp) {
+                    val scope = rememberCoroutineScope()
+                    val actions = remember { UiActions(scope) { true } }
+                    CompositionLocalProvider(LocalActions provides actions) {
+                        OtpList(state, {}, {}, {})
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        // Scroll down into the middle of the list, then scroll all the way back to the very top.
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Service 06"))
+        rule.waitForIdle()
+        rule.onNode(hasScrollAction()).performScrollToIndex(0)
+        rule.waitForIdle()
+        repeat(4) {
+            rule.onNodeWithTag("watch-frame").performTouchInput {
+                swipeDown(startY = height * 0.2f, endY = height * 0.9f)
+            }
+            rule.waitForIdle()
+        }
+        val watchBounds = rule.onNodeWithTag("watch-frame").fetchSemanticsNode().boundsInRoot
+        val headerBounds = rule.onNodeWithText("Codes").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val center = watchBounds.center
+        val radius = minOf(watchBounds.width, watchBounds.height) / 2f + 2f
+        // Top header must sit cleanly below TimeText and inside the physical circle.
+        assertTrue(
+            "Top header (${headerBounds.top - watchBounds.top}px from top) must have circular buffer clearance",
+            headerBounds.top >= watchBounds.top + watchBounds.height * 0.16f,
+        )
+        for (x in listOf(headerBounds.left, headerBounds.right)) {
+            for (y in listOf(headerBounds.top, headerBounds.bottom)) {
+                val dist = kotlin.math.hypot((x - center.x).toDouble(), (y - center.y).toDouble()).toFloat()
+                assertTrue("Header corner ($x,$y) dist=$dist must stay inside circle r=$radius", dist <= radius)
+            }
+        }
+        // Now scroll all the way to the very bottom and confirm the final item clears the narrow bottom arc.
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Monica") and hasClickAction())
+        rule.waitForIdle()
+        repeat(3) {
+            rule.onNodeWithTag("watch-frame").performTouchInput {
+                swipeUp(startY = height * 0.85f, endY = height * 0.2f)
+            }
+            rule.waitForIdle()
+        }
+        val lastBounds = rule.onNode(hasText("Monica") and hasClickAction()).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Bottom item (${watchBounds.bottom - lastBounds.bottom}px from bottom) must clear the narrow bottom arc",
+            lastBounds.bottom <= watchBounds.bottom - watchBounds.height * 0.20f,
+        )
+    }
+
     @Test fun renderShowcaseSheetForVisualInspection() {
         val holdMs = InstrumentationRegistry.getArguments().getString("holdMs")?.toLongOrNull() ?: 0L
         if (holdMs == 0L) rule.mainClock.autoAdvance = false
