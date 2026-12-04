@@ -2,3 +2,7 @@
 # otherwise produce "\r" line endings that break `bash scripts/...` and CI.
 *.sh text eol=lf
 gradlew text eol=lf
+
+# Badge SVGs are served byte-for-byte to GitHub; keep them LF so Windows
+# checkouts do not churn the diff.
+*.svg text eol=lf

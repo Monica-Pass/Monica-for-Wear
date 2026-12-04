@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="30" viewBox="0 0 132 30" role="img">
+  <title>Wear OS 3+</title>
+  <rect width="132" height="30" rx="15" fill="#37E187"/>
+  <g transform="translate(10 5) scale(0.833333)" fill="none" stroke="#00391C" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="6.6"/>
+    <path d="M12 8.6V12l2.6 1.6"/>
+    <path d="M10 5.6v-3M14 5.6v-3"/>
+    <path d="M10 18.4v3M14 18.4v3"/>
+  </g>
+  <text x="36" y="21" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#00391C">Wear OS 3+</text>
+</svg>

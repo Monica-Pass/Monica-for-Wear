@@ -6,9 +6,9 @@
 
 <p>Wear OS 3+ · TOTP / HOTP · Steam Guard · 本地加密 · Android 局域网同步</p>
 
-[![Wear OS 3+](https://img.shields.io/badge/Wear_OS-3%2B-37E187?logo=wearos&logoColor=white)](#quick-start) [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](#build) [![Compose for Wear OS](https://img.shields.io/badge/Compose_for_Wear_OS-Material_3_Expressive-4285F4?logo=jetpackcompose&logoColor=white)](#features) [![GPL-3.0](https://ziadoua.github.io/m3-Markdown-Badges/badges/LicenceGPLv3/licencegplv32.svg)](LICENSE.android-reference) [![Stars](https://m3-markdown-badges.vercel.app/stars/1/3/Monica-Pass/Monica-for-Wear)](https://github.com/Monica-Pass/Monica-for-Wear/stargazers) [![Issues](https://m3-markdown-badges.vercel.app/issues/1/2/Monica-Pass/Monica-for-Wear)](https://github.com/Monica-Pass/Monica-for-Wear/issues)
+[![Wear OS 3+](image/badges/wearos-3.svg)](#quick-start) [![Kotlin](image/badges/kotlin.svg)](#build) [![GPL-3.0](https://ziadoua.github.io/m3-Markdown-Badges/badges/LicenceGPLv3/licencegplv32.svg)](LICENSE.android-reference) [![Stars](https://m3-markdown-badges.vercel.app/stars/1/3/Monica-Pass/Monica-for-Wear)](https://github.com/Monica-Pass/Monica-for-Wear/stargazers) [![Issues](https://m3-markdown-badges.vercel.app/issues/1/2/Monica-Pass/Monica-for-Wear)](https://github.com/Monica-Pass/Monica-for-Wear/issues)
 
-<a href="https://github.com/Monica-Pass/Monica-for-Wear/releases/tag/preview"><img src="https://img.shields.io/badge/Download-Development_Preview-FF6D00?style=for-the-badge" alt="Preview" height="28" /></a> <a href="https://github.com/Monica-Pass/Monica-for-Wear/releases"><img src="https://img.shields.io/github/downloads/Monica-Pass/Monica-for-Wear/total?style=for-the-badge&label=Downloads" alt="Downloads" height="28" /></a> <a href="https://github.com/Monica-Pass/Monica-for-Wear/actions/workflows/wear-preview.yml"><img src="https://img.shields.io/github/actions/workflow/status/Monica-Pass/Monica-for-Wear/wear-preview.yml?style=for-the-badge&label=Preview%20Build" alt="Preview build" height="28" /></a>
+<a href="https://github.com/Monica-Pass/Monica-for-Wear/releases/tag/preview"><img src="image/badges/preview.svg" alt="Development Preview" height="24" /></a>
 
 [快速开始](#quick-start) · [功能](#features) · [与 Android 同步](#sync) · [本机安全](#security) · [构建与验证](#build) · [开发预览版](#preview) · [文档](#docs) · [来源与许可](#credits)
 
@@ -136,6 +136,7 @@ Windows 原生脚本 `scripts/build-native.ps1` 的 NDK 路径写死为 `D:/Andr
 - 每次构建写入 `versionName=1.0.0-build.yyyyMMddHHmm`，`versionCode` 固定为 1，同签名下预览包可互相覆盖，便于回滚。
 - 签名材料来自仓库 Secrets（`DEBUG_KEYSTORE_BASE64`、`DEBUG_STORE_PASSWORD`、`DEBUG_KEY_ALIAS`、`DEBUG_KEY_PASSWORD`），别名 `monicawear`；本地可用 `-PmonicaSigningStoreFile` 等参数或 `MONICA_SIGNING_*` 环境变量复现同一签名。
 - 旧资产在每次发布前删除，release 页面只保留最新一组 APK。
+- 最近一次构建结果见 [Actions 运行记录](https://github.com/Monica-Pass/Monica-for-Wear/actions/workflows/wear-preview.yml)；只有构建与验签都通过，`preview` 才会被更新。
 
 <a id="docs"></a>
 
