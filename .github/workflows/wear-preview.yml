@@ -166,7 +166,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t apks < <(find app/build/outputs/apk/release -maxdepth 1 -type f -iname '*.apk' | sort)
+          mapfile -t apks < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.APK' | sort)
           if [ "${#apks[@]}" -eq 0 ]; then
             echo "::error title=APK verification failed::No release APK was generated."
             exit 1
@@ -221,7 +221,7 @@ jobs:
         run: |
           report="$RUNNER_TEMP/apk-size-report.txt"
           : > "$report"
-          mapfile -t apks < <(find app/build/outputs/apk -type f -iname '*.apk' | sort)
+          mapfile -t apks < <(find app/build/outputs/apk -type f -name '*.APK' | sort)
           if [ "${#apks[@]}" -eq 0 ]; then
             echo "No APK generated." | tee -a "$report"
             exit 0
@@ -244,7 +244,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: pr-debug-apks
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.APK
           if-no-files-found: error
 
       - name: Upload APK report
@@ -269,25 +269,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="1.0.0-$PREVIEW_VERSION_SUFFIX"
+          shopt -s nullglob
           rm -rf dist
           mkdir -p dist
+
+          apks=(app/build/outputs/apk/release/*.APK)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "::error title=No APKs staged::the release output directory is empty."
+            exit 1
+          fi
+
           rows=""
-          for apk in app/build/outputs/apk/release/*.apk; do
-            name="$(basename "$apk" .apk)"
+          for apk in "${apks[@]}"; do
+            name="$(basename "$apk")"
             case "$name" in
-              *arm64-v8a*) arch="arm64-v8a" ;;
-              *x86_64*) arch="x86_64" ;;
-              *universal*) arch="universal" ;;
-              *) arch="unknown" ;;
+              *-unsigned.APK)
+                echo "::error title=Unsigned APK::$name must not be published."
+                exit 1
+                ;;
             esac
-            target="dist/Monica-Wear-${arch}-${version}.apk"
-            cp "$apk" "$target"
-            mib="$(awk -v b="$(stat -c '%s' "$target")" 'BEGIN { printf "%.2f", b / 1048576 }')"
-            sha="$(sha256sum "$target" | awk '{print $1}')"
-            rows="${rows}> | \`$(basename "$target")\` | ${mib} MiB | \`${sha:0:16}\` |"$'\n'
+            cp "$apk" "dist/$name"
+            mib="$(awk -v b="$(stat -c '%s' "dist/$name")" 'BEGIN { printf "%.2f", b / 1048576 }')"
+            sha="$(sha256sum "dist/$name" | awk '{print $1}')"
+            rows="${rows}> | \`$name\` | ${mib} MiB | \`${sha:0:16}\` |"$'\n'
           done
-          test -n "$rows" || { echo "::error title=No APKs staged::dist is empty."; exit 1; }
+
           ls -l dist
           {
             echo "asset_table<<EOF"
@@ -374,7 +380,7 @@ jobs:
             > | APK | 大小 | SHA-256 |
             > | --- | --- | --- |
             ${{ steps.preview_assets.outputs.asset_table }}
-          files: dist/*.apk
+          files: dist/*.APK
           draft: false
           prerelease: true
           make_latest: false

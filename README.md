@@ -61,7 +61,7 @@
 
 `.github/workflows/wear-preview.yml` 与 Android 主仓库的预览流程一致：推送 `main` 且改动涉及 `app/`、`native/` 或构建脚本时，自动构建签名 Release APK（`arm64-v8a`、`x86_64`、`universal`），并覆盖发布到 [preview 预发布](https://github.com/Monica-Pass/Monica-for-Wear/releases/tag/preview)；PR 只做无签名构建验证。
 
-- 每次构建写入 `versionName=1.0.0-build.yyyyMMddHHmm`，`versionCode` 固定为 1，同签名下预览包可互相覆盖，便于回滚。
+- 每次构建写入 `versionName=1.0.0-build.yyyyMMddHHmm`，`versionCode` 固定为 1，同签名下预览包可互相覆盖，便于回滚。产物统一命名为 `Monica-Wear-<架构>-<versionName>.APK`，未签名构建追加 `-unsigned`，Debug 追加 `-debug`。
 - 签名材料来自仓库 Secrets（`DEBUG_KEYSTORE_BASE64`、`DEBUG_STORE_PASSWORD`、`DEBUG_KEY_ALIAS`、`DEBUG_KEY_PASSWORD`），别名 `monicawear`；本地可用 `-PmonicaSigningStoreFile` 等参数或 `MONICA_SIGNING_*` 环境变量复现同一签名。
 - 预览版是自动构建产物，不替代真机联调、真实 Steam 账户验收和正式发行签名。
 

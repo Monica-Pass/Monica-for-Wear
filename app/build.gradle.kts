@@ -1,3 +1,5 @@
+import com.android.build.api.variant.FilterConfiguration
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -74,6 +76,26 @@ android { namespace = "ru.monica.wear"; compileSdk = 37
             "DebugProbesKt.bin",
             "kotlin/**/*.kotlin_builtins",
         )
+    }
+}
+
+// Keep APK names self-describing and uppercase, matching the Android release assets.
+// Unsigned releases and non-release variants are marked so they cannot be mistaken for the
+// signed preview build that shares the same versionName.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        val variantSuffix = when {
+            variant.buildType == "release" && !hasSigningMaterial -> "-unsigned"
+            variant.buildType != "release" -> "-${variant.buildType}"
+            else -> ""
+        }
+        variant.outputs.forEach { output ->
+            val abi = output.filters
+                .firstOrNull { it.filterType == FilterConfiguration.FilterType.ABI }
+                ?.identifier
+            val archTag = abi ?: "universal"
+            output.outputFileName.set("Monica-Wear-$archTag-$resolvedVersionName$variantSuffix.APK")
+        }
     }
 }
 
