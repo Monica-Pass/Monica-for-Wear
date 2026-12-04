@@ -57,7 +57,12 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-wear-${{ hashFiles('**/*.gradle*', 'gradle/wrapper/gradle-wrapper.properties') }}
+          # Key on the wrapper only: hashing the build scripts would throw away every
+          # resolved dependency whenever a script changes and makes runs depend on Maven
+          # Central being reachable (and not rate limiting us).
+          key: ${{ runner.os }}-gradle-wear-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-wear-
 
       - name: Cache Cargo
         uses: actions/cache@v5
