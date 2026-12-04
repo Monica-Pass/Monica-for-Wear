@@ -1,0 +1,4 @@
+# Shell entry points must stay LF on every checkout: Windows core.autocrlf would
+# otherwise produce "\r" line endings that break `bash scripts/...` and CI.
+*.sh text eol=lf
+gradlew text eol=lf

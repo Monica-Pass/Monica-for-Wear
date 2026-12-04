@@ -1,0 +1,371 @@
+name: Wear Preview Build
+
+# Mirrors Monica-main/.github/workflows/Android-Preview.yml for the Wear OS app:
+# every push to main rebuilds a signed preview APK set and replaces the "preview" prerelease,
+# while pull requests only validate that the build still works.
+on:
+  push:
+    branches: [ main, develop ]
+    paths:
+      - 'app/**'
+      - 'native/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'scripts/build-native.sh'
+      - 'scripts/build-native.ps1'
+      - '.github/workflows/wear-preview.yml'
+  pull_request:
+    branches: [ main, develop ]
+    paths:
+      - 'app/**'
+      - 'native/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'scripts/build-native.sh'
+      - 'scripts/build-native.ps1'
+      - '.github/workflows/wear-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wear-preview-release
+  cancel-in-progress: true
+
+jobs:
+  build-preview:
+    name: Build & Publish Preview
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-wear-${{ hashFiles('**/*.gradle*', 'gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Cache Cargo
+        uses: actions/cache@v5
+        with:
+          path: |
+            native/.cargo-home
+            native/target
+          key: ${{ runner.os }}-cargo-wear-${{ hashFiles('native/**/Cargo.toml', 'native/**/Cargo.lock') }}
+
+      - name: Set up Rust Android toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Validate signing secrets
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          missing=0
+          for name in DEBUG_KEYSTORE_BASE64 DEBUG_STORE_PASSWORD DEBUG_KEY_ALIAS DEBUG_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error title=Missing signing secret::$name is empty or unavailable."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          DEBUG_STORE_PASSWORD: ${{ secrets.DEBUG_STORE_PASSWORD }}
+          DEBUG_KEY_ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
+          DEBUG_KEY_PASSWORD: ${{ secrets.DEBUG_KEY_PASSWORD }}
+
+      - name: Decode keystore
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/release.jks"
+          if [ ! -s "$GITHUB_WORKSPACE/release.jks" ]; then
+            echo "::error title=Keystore decode failed::release.jks was not created or is empty."
+            exit 1
+          fi
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+
+      - name: Verify keystore credentials
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          keytool -list -keystore "$GITHUB_WORKSPACE/release.jks" \
+            -storepass "$STOREPASS" -alias "$ALIAS" >/dev/null
+          echo "Keystore, password, and alias validated successfully."
+        env:
+          STOREPASS: ${{ secrets.DEBUG_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
+
+      - name: Generate preview version suffix
+        id: preview_meta
+        shell: bash
+        run: |
+          suffix="build.$(date -u +%Y%m%d%H%M)"
+          echo "PREVIEW_VERSION_SUFFIX=$suffix" >> "$GITHUB_ENV"
+          echo "preview_version_suffix=$suffix" >> "$GITHUB_OUTPUT"
+
+      - name: Build Debug APKs for PR validation
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace \
+            -PpreviewVersionSuffix=$PREVIEW_VERSION_SUFFIX \
+            2>&1 | tee "$RUNNER_TEMP/wear-preview-build.log"
+
+      - name: Build unsigned Release APKs for PR validation
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace --info \
+            -PpreviewVersionSuffix=$PREVIEW_VERSION_SUFFIX \
+            2>&1 | tee "$RUNNER_TEMP/wear-preview-build.log"
+
+      - name: Build signed Release APKs
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace --info \
+            -PpreviewVersionSuffix=$PREVIEW_VERSION_SUFFIX \
+            2>&1 | tee "$RUNNER_TEMP/wear-preview-build.log"
+        env:
+          MONICA_SIGNING_STORE_FILE: ${{ github.workspace }}/release.jks
+          MONICA_SIGNING_STORE_PASSWORD: ${{ secrets.DEBUG_STORE_PASSWORD }}
+          MONICA_SIGNING_KEY_ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
+          MONICA_SIGNING_KEY_PASSWORD: ${{ secrets.DEBUG_KEY_PASSWORD }}
+
+      - name: Verify JNI library and signature in generated APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find app/build/outputs/apk/release -maxdepth 1 -type f -iname '*.apk' | sort)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "::error title=APK verification failed::No release APK was generated."
+            exit 1
+          fi
+
+          arm64_found=0
+          x86_64_found=0
+          for apk in "${apks[@]}"; do
+            entries="$(unzip -Z1 "$apk")"
+            grep -qx 'lib/arm64-v8a/libmonica_wear_sync.so' <<< "$entries" && arm64_found=1
+            grep -qx 'lib/x86_64/libmonica_wear_sync.so' <<< "$entries" && x86_64_found=1
+          done
+
+          test "$arm64_found" -eq 1 || {
+            echo "::error title=JNI library missing::arm64-v8a libmonica_wear_sync.so was not packaged."
+            exit 1
+          }
+          test "$x86_64_found" -eq 1 || {
+            echo "::error title=JNI library missing::x86_64 libmonica_wear_sync.so was not packaged."
+            exit 1
+          }
+
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            # apksigner ships with build-tools rather than on PATH on GitHub runners.
+            apksigner_bin="$(command -v apksigner || true)"
+            if [ -z "$apksigner_bin" ]; then
+              for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+                if [ -n "$sdk" ] && [ -d "$sdk/build-tools" ]; then
+                  apksigner_bin="$(ls -d "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)"
+                  [ -n "$apksigner_bin" ] && break
+                fi
+              done
+            fi
+            if [ -z "$apksigner_bin" ]; then
+              echo "::error title=apksigner missing::Cannot verify APK signatures without apksigner."
+              exit 1
+            fi
+            for apk in "${apks[@]}"; do
+              if ! "$apksigner_bin" verify --print-certs "$apk" >/dev/null; then
+                echo "::error title=Unsigned APK::$apk has no valid signature."
+                exit 1
+              fi
+              echo "Verified signature: $apk"
+            done
+          else
+            echo "Pull request build: signature verification skipped."
+          fi
+
+      - name: Collect APK report
+        if: always()
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/apk-size-report.txt"
+          : > "$report"
+          mapfile -t apks < <(find app/build/outputs/apk -type f -iname '*.apk' | sort)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "No APK generated." | tee -a "$report"
+            exit 0
+          fi
+          for apk in "${apks[@]}"; do
+            bytes="$(stat -c '%s' "$apk")"
+            mib="$(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1048576 }')"
+            sha="$(sha256sum "$apk" | awk '{print $1}')"
+            {
+              echo "APK: $apk"
+              echo "Bytes: $bytes"
+              echo "MiB: $mib"
+              echo "SHA-256: $sha"
+              echo
+            } | tee -a "$report"
+          done
+
+      - name: Upload build artifacts for pull requests
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-debug-apks
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload APK report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-size-report
+          path: ${{ runner.temp }}/apk-size-report.txt
+          if-no-files-found: error
+
+      - name: Upload preview build log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: preview-build-log
+          path: ${{ runner.temp }}/wear-preview-build.log
+          if-no-files-found: ignore
+
+      - name: Stage preview release assets
+        id: preview_assets
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="1.0.0-$PREVIEW_VERSION_SUFFIX"
+          rm -rf dist
+          mkdir -p dist
+          rows=""
+          for apk in app/build/outputs/apk/release/*.apk; do
+            name="$(basename "$apk" .apk)"
+            case "$name" in
+              *arm64-v8a*) arch="arm64-v8a" ;;
+              *x86_64*) arch="x86_64" ;;
+              *universal*) arch="universal" ;;
+              *) arch="unknown" ;;
+            esac
+            target="dist/Monica-Wear-${arch}-${version}.apk"
+            cp "$apk" "$target"
+            mib="$(awk -v b="$(stat -c '%s' "$target")" 'BEGIN { printf "%.2f", b / 1048576 }')"
+            sha="$(sha256sum "$target" | awk '{print $1}')"
+            rows="${rows}| \`$(basename "$target")\` | ${mib} MiB | \`${sha:0:16}\` |"$'\n'
+          done
+          test -n "$rows" || { echo "::error title=No APKs staged::dist is empty."; exit 1; }
+          ls -l dist
+          {
+            echo "asset_table<<EOF"
+            printf '%s' "$rows"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Move preview tag to current commit
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa preview ${{ github.sha }} -m "Wear Development Preview"
+          git push origin refs/tags/preview --force
+
+      - name: Cleanup duplicate preview draft releases
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          draft_ids=$(gh api repos/${{ github.repository }}/releases --paginate --jq '.[] | select(.tag_name == "preview" and .draft == true) | .id')
+          if [ -z "$draft_ids" ]; then
+            echo "No duplicate preview draft releases to clean"
+            exit 0
+          fi
+          while IFS= read -r release_id; do
+            [ -z "$release_id" ] && continue
+            echo "Deleting duplicate preview draft release id=${release_id}"
+            gh api -X DELETE repos/${{ github.repository }}/releases/${release_id}
+          done <<< "$draft_ids"
+
+      - name: Cleanup previous preview release assets
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          release_id="$(gh api repos/${{ github.repository }}/releases/tags/preview --jq '.id' 2>/dev/null || true)"
+          if [ -z "$release_id" ]; then
+            echo "No existing preview release assets to clean"
+            exit 0
+          fi
+          asset_ids="$(gh api repos/${{ github.repository }}/releases/${release_id}/assets --paginate --jq '.[].id')"
+          if [ -z "$asset_ids" ]; then
+            echo "Preview release has no existing assets"
+            exit 0
+          fi
+          while IFS= read -r asset_id; do
+            [ -z "$asset_id" ] && continue
+            echo "Deleting previous preview asset id=${asset_id}"
+            gh api -X DELETE repos/${{ github.repository }}/releases/assets/${asset_id}
+          done <<< "$asset_ids"
+
+      - name: Publish Preview to Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: preview
+          target_commitish: ${{ github.sha }}
+          name: "⚠️ Wear Development Preview (${{ steps.preview_meta.outputs.preview_version_suffix }})"
+          body: |
+            > **⚠️ 注意：这是 Monica Wear 的自动构建开发预览版本 (Development Preview)**
+            >
+            > 用于在手表上快速体验最新代码，可能包含未完成功能或 Bug，不替代正式发布。
+            > 预览版每次构建都覆盖本页资产，旧版本不再保留。
+            > ---
+            > **构建信息**
+            > *   **Build Suffix**: `${{ steps.preview_meta.outputs.preview_version_suffix }}`
+            > *   **Version Name**: `1.0.0-${{ steps.preview_meta.outputs.preview_version_suffix }}`（versionCode 固定为 1）
+            > *   **Commit SHA**: `${{ github.sha }}`
+            > *   **Ref**: `${{ github.ref }}`
+            >
+            > **安装提示**：手表通过 `adb install -r`，或在手机 Wear OS 配套应用中分发安装；
+            > 同一签名下预览版可互相覆盖，`arm64-v8a` 用于实机，`x86_64` 用于模拟器，`universal` 两者通用。
+            >
+            > | APK | 大小 | SHA-256 |
+            > | --- | --- | --- |
+            > ${{ steps.preview_assets.outputs.asset_table }}
+          files: dist/*.apk
+          draft: false
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

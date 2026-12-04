@@ -55,6 +55,16 @@
 
 脚本检查 Rust 测试、JVM 测试、Lint、Debug／Release 打包；指定 Device 后安装测试构建并执行设备测试。Release 默认未签名，不复制安装包到其他目录，也不执行发布或推送。设计、测试资料与缓存仅写入 Wear 目录；Android 参考目录保持只读。
 
+非 Windows 主机（含 CI）使用等价的 `scripts/build-native.sh`：它按 `ANDROID_NDK_HOME`／`ANDROID_NDK_LATEST_HOME`／`$ANDROID_HOME/ndk` 顺序探测 NDK，编译同样的两个 ABI。Gradle 会按主机类型自动选择脚本；`-PskipNativeBuild=true` 用于复用已生成的 `app/src/main/jniLibs`。
+
+## 开发预览版（自动发布）
+
+`.github/workflows/wear-preview.yml` 与 Android 主仓库的预览流程一致：推送 `main` 且改动涉及 `app/`、`native/` 或构建脚本时，自动构建签名 Release APK（`arm64-v8a`、`x86_64`、`universal`），并覆盖发布到 [preview 预发布](https://github.com/Monica-Pass/Monica-for-Wear/releases/tag/preview)；PR 只做无签名构建验证。
+
+- 每次构建写入 `versionName=1.0.0-build.yyyyMMddHHmm`，`versionCode` 固定为 1，同签名下预览包可互相覆盖，便于回滚。
+- 签名材料来自仓库 Secrets（`DEBUG_KEYSTORE_BASE64`、`DEBUG_STORE_PASSWORD`、`DEBUG_KEY_ALIAS`、`DEBUG_KEY_PASSWORD`），别名 `monicawear`；本地可用 `-PmonicaSigningStoreFile` 等参数或 `MONICA_SIGNING_*` 环境变量复现同一签名。
+- 预览版是自动构建产物，不替代真机联调、真实 Steam 账户验收和正式发行签名。
+
 真实在线验收清单见 [docs/verification/ACCEPTANCE.md](docs/verification/ACCEPTANCE.md)，实施范围见 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)。本地可编辑 Canvas 的 JSON 和链接保存在 `docs/design/canvas.json` 与 `docs/design/canvas-url.txt`，使用 `http://127.0.0.1:5186/`，不访问在线编辑器。Canvas 展开滚动内容；圆形裁切与大字号以 Wear OS 实际渲染为准。草图和截图不入库。
 
 ## 来源与许可
