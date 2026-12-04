@@ -125,6 +125,11 @@ jobs:
           echo "PREVIEW_VERSION_SUFFIX=$suffix" >> "$GITHUB_ENV"
           echo "preview_version_suffix=$suffix" >> "$GITHUB_OUTPUT"
 
+      - name: Make Gradle wrapper executable
+        shell: bash
+        # The repository was committed from Windows, so the exec bit can be missing after checkout.
+        run: chmod +x gradlew scripts/build-native.sh
+
       - name: Build Debug APKs for PR validation
         if: github.event_name == 'pull_request'
         shell: bash
