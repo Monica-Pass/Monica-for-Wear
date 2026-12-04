@@ -373,7 +373,7 @@ jobs:
             >
             > | APK | 大小 | SHA-256 |
             > | --- | --- | --- |
-            > ${{ steps.preview_assets.outputs.asset_table }}
+            ${{ steps.preview_assets.outputs.asset_table }}
           files: dist/*.apk
           draft: false
           prerelease: true
