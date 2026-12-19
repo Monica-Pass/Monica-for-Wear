@@ -1,0 +1,3 @@
+<resources>
+    <string name="sync_native_unavailable">Cannot load Wi-Fi sync. Update Monica Wear using the latest universal APK.</string>
+</resources>

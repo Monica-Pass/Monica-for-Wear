@@ -77,7 +77,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add aarch64-linux-android x86_64-linux-android
+          rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
 
       - name: Validate signing secrets
         if: github.event_name != 'pull_request'
@@ -177,22 +177,20 @@ jobs:
             exit 1
           fi
 
-          arm64_found=0
-          x86_64_found=0
-          for apk in "${apks[@]}"; do
-            entries="$(unzip -Z1 "$apk")"
-            grep -qx 'lib/arm64-v8a/libmonica_wear_sync.so' <<< "$entries" && arm64_found=1
-            grep -qx 'lib/x86_64/libmonica_wear_sync.so' <<< "$entries" && x86_64_found=1
+          shopt -s nullglob
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            for variant in "$abi" universal; do
+              matches=(app/build/outputs/apk/release/Monica-Wear-"$variant"-*.APK)
+              if [ "${#matches[@]}" -ne 1 ]; then
+                echo "::error::Expected one $variant release APK."
+                exit 1
+              fi
+              if ! unzip -tq "${matches[0]}" "lib/$abi/libmonica_wear_sync.so"; then
+                echo "::error::Missing or invalid $abi sync library in ${matches[0]}"
+                exit 1
+              fi
+            done
           done
-
-          test "$arm64_found" -eq 1 || {
-            echo "::error title=JNI library missing::arm64-v8a libmonica_wear_sync.so was not packaged."
-            exit 1
-          }
-          test "$x86_64_found" -eq 1 || {
-            echo "::error title=JNI library missing::x86_64 libmonica_wear_sync.so was not packaged."
-            exit 1
-          }
 
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             # apksigner ships with build-tools rather than on PATH on GitHub runners.
@@ -380,7 +378,7 @@ jobs:
             > *   **Ref**: `${{ github.ref }}`
             >
             > **安装提示**：手表通过 `adb install -r`，或在手机 Wear OS 配套应用中分发安装；
-            > 同一签名下预览版可互相覆盖，`arm64-v8a` 用于实机，`x86_64` 用于模拟器，`universal` 两者通用。
+            > 同一签名下预览版可互相覆盖。32 位 ARM 手表选 `armeabi-v7a`，64 位 ARM 手表选 `arm64-v8a`，模拟器按系统选择 `x86` 或 `x86_64`。不确定时选 `universal`。
             >
             > | APK | 大小 | SHA-256 |
             > | --- | --- | --- |

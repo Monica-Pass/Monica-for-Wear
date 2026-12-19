@@ -43,7 +43,7 @@ Monica Wear 把手表当作独立的凭据客户端：验证码与 Steam Guard �
 ### 快速安装
 
 1. 打开 [preview 预发布](https://github.com/Monica-Pass/Monica-for-Wear/releases/tag/preview)，下载最新 `Monica-Wear-<架构>-<版本>.APK`。
-2. 真机手表选 `arm64-v8a`，Wear 模拟器选 `x86_64`，不确定就用 `universal`。
+2. 32 位 ARM 手表选 `armeabi-v7a`，64 位 ARM 手表选 `arm64-v8a`，模拟器按系统选择 `x86` 或 `x86_64`。以 `adb shell getprop ro.product.cpu.abilist` 列出的系统架构为准，不确定就用 `universal`。
 3. 通过 `adb install -r` 安装，或在手机的 Wear OS 配套应用中分发安装。
 4. 首次启动先设置设备锁，解锁后才会初始化本机数据。应用不带演示账号或密钥。
 
@@ -111,10 +111,11 @@ Monica Wear 把手表当作独立的凭据客户端：验证码与 Steam Guard �
 
 ## 构建与验证
 
-需要 JDK 17、Android SDK、NDK 28.2.13676358、Rust 1.85+ 和 `aarch64-linux-android`、`x86_64-linux-android` 两个 Rust target。设置本项目 `local.properties` 的 `sdk.dir`。
+需要 JDK 17、Android SDK、NDK 28.2.13676358、Rust 1.85+。设置本项目 `local.properties` 的 `sdk.dir`。
 
 ```powershell
-# Windows：所有缓存和临时文件位于本项目目录，自动编译两个 ABI 的 JNI
+rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
+# Windows：自动编译四个 ABI 的 JNI
 ./scripts/verify.ps1
 
 # 另在已经启动的专用测试设备上执行设备测试
@@ -131,7 +132,7 @@ Windows 原生脚本 `scripts/build-native.ps1` 的 NDK 路径写死为 `D:/Andr
 
 ## 开发预览版（自动发布）
 
-[`.github/workflows/wear-preview.yml`](.github/workflows/wear-preview.yml) 与 Android 主仓库的预览流程一致：推送 `main` 且改动涉及 `app/`、`native/` 或构建脚本时，自动构建签名 Release APK（`arm64-v8a`、`x86_64`、`universal`），并覆盖发布到 [preview 预发布](https://github.com/Monica-Pass/Monica-for-Wear/releases/tag/preview)；PR 只做无签名构建验证。
+[`.github/workflows/wear-preview.yml`](.github/workflows/wear-preview.yml) 与 Android 主仓库的预览流程一致：推送 `main` 且改动涉及 `app/`、`native/` 或构建脚本时，自动构建签名 Release APK（`armeabi-v7a`、`arm64-v8a`、`x86`、`x86_64`、`universal`），逐包检查同步库并覆盖发布到 [preview 预发布](https://github.com/Monica-Pass/Monica-for-Wear/releases/tag/preview)；PR 只做无签名构建验证。
 
 - 每次构建写入 `versionName=1.0.0-build.yyyyMMddHHmm`，`versionCode` 固定为 1，同签名下预览包可互相覆盖，便于回滚。
 - 签名材料来自仓库 Secrets（`DEBUG_KEYSTORE_BASE64`、`DEBUG_STORE_PASSWORD`、`DEBUG_KEY_ALIAS`、`DEBUG_KEY_PASSWORD`），别名 `monicawear`；本地可用 `-PmonicaSigningStoreFile` 等参数或 `MONICA_SIGNING_*` 环境变量复现同一签名。

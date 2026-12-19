@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +70,7 @@ import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
 import kotlinx.coroutines.launch
+import ru.monica.wear.R
 import ru.monica.wear.model.*
 import ru.monica.wear.storage.WearRepository
 import ru.monica.wear.sync.WearLanSync
@@ -98,7 +100,9 @@ private fun rememberWifiConnected(): Boolean {
     return connected
 }
 
+@Composable
 private fun syncErrorText(code: String): String = when (code) {
+    "native_unavailable" -> stringResource(R.string.sync_native_unavailable)
     "sync_timeout" -> words(
         "连接超时。请确保手机和手表在同一 WiFi，在手机 Monica 打开「附近设备同步」并点击「立即同步」，或使用下方「指定 IP 接收」。",
         "Timed out. Keep both devices on the same WiFi, tap Sync now on Android Monica, or use Receive via IP below.",

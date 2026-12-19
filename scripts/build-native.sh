@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Bash equivalent of build-native.ps1 for Linux/macOS hosts, including GitHub Actions.
-# Builds the Wear JNI cdylib for both shipped ABIs into app/src/main/jniLibs so Gradle can package it.
+# Builds the Wear JNI cdylib for every shipped ABI into app/src/main/jniLibs.
 set -euo pipefail
 
 wear_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 targets=("${@:-}")
 if [ -z "${targets[0]:-}" ]; then
-  targets=(aarch64-linux-android x86_64-linux-android)
+  targets=(armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android)
 fi
 
 export CARGO_HOME="$wear_root/native/.cargo-home"
@@ -51,13 +51,16 @@ if [ ! -d "$wear_toolchain" ]; then
 fi
 
 for wear_target in "${targets[@]}"; do
+  clang_target="$wear_target"
   case "$wear_target" in
+    armv7-linux-androideabi) wear_abi="armeabi-v7a"; clang_target="armv7a-linux-androideabi" ;;
     aarch64-linux-android) wear_abi="arm64-v8a" ;;
+    i686-linux-android) wear_abi="x86" ;;
     x86_64-linux-android) wear_abi="x86_64" ;;
     *) echo "error: unsupported target $wear_target" >&2; exit 1 ;;
   esac
 
-  wear_compiler="$wear_toolchain/${wear_target}30-clang"
+  wear_compiler="$wear_toolchain/${clang_target}30-clang"
   if [ ! -x "$wear_compiler" ]; then
     echo "error: missing NDK compiler $wear_compiler" >&2
     exit 1

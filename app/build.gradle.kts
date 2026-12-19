@@ -27,6 +27,8 @@ val signingKeyPassword = signingValue("monicaSigningKeyPassword", "MONICA_SIGNIN
 val hasSigningMaterial = listOf(signingStoreFile, signingStorePassword, signingKeyAlias, signingKeyPassword)
     .all { it != null }
 
+val wearAbis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+
 android { namespace = "ru.monica.wear"; compileSdk = 37
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     defaultConfig {
@@ -63,7 +65,7 @@ android { namespace = "ru.monica.wear"; compileSdk = 37
         abi {
             isEnable = true
             reset()
-            include("arm64-v8a", "x86_64")
+            include(*wearAbis.toTypedArray())
             isUniversalApk = true
         }
     }
@@ -114,12 +116,9 @@ val prepareNative by tasks.registering(Exec::class) {
         "../native/transport/Cargo.lock",
         "../native/bridge/Cargo.toml",
         "../native/bridge/Cargo.lock",
-        nativeScript,
+        rootProject.file(nativeScript),
     )
-    outputs.files(
-        "src/main/jniLibs/arm64-v8a/libmonica_wear_sync.so",
-        "src/main/jniLibs/x86_64/libmonica_wear_sync.so",
-    )
+    outputs.files(wearAbis.map { "src/main/jniLibs/$it/libmonica_wear_sync.so" })
     if (isWindowsHost) {
         commandLine(
             "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",

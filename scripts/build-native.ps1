@@ -1,4 +1,4 @@
-param([string[]]$Targets = @('aarch64-linux-android','x86_64-linux-android'))
+param([string[]]$Targets = @('armv7-linux-androideabi','aarch64-linux-android','i686-linux-android','x86_64-linux-android'))
 $ErrorActionPreference = 'Stop'
 $wearRoot = Split-Path $PSScriptRoot -Parent
 $env:CARGO_HOME = Join-Path $wearRoot 'native/.cargo-home'
@@ -8,8 +8,15 @@ $env:TMP = $env:TEMP
 New-Item -ItemType Directory -Force $env:TEMP | Out-Null
 $ndkRoot = 'D:/AndroidSDK/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin'
 foreach ($wearTarget in $Targets) {
-    $wearAbi = if ($wearTarget -eq 'aarch64-linux-android') { 'arm64-v8a' } else { 'x86_64' }
-    $wearCompiler = if ($wearAbi -eq 'arm64-v8a') { 'aarch64-linux-android30-clang.cmd' } else { 'x86_64-linux-android30-clang.cmd' }
+    $clangTarget = $wearTarget
+    $wearAbi = switch ($wearTarget) {
+        'armv7-linux-androideabi' { $clangTarget = 'armv7a-linux-androideabi'; 'armeabi-v7a' }
+        'aarch64-linux-android' { 'arm64-v8a' }
+        'i686-linux-android' { 'x86' }
+        'x86_64-linux-android' { 'x86_64' }
+        default { throw "Unsupported target $wearTarget" }
+    }
+    $wearCompiler = "${clangTarget}30-clang.cmd"
     $wearEnvName = 'CARGO_TARGET_' + $wearTarget.Replace('-','_').ToUpper() + '_LINKER'
     [Environment]::SetEnvironmentVariable($wearEnvName,(Join-Path $ndkRoot $wearCompiler),'Process')
     & cargo build --manifest-path (Join-Path $wearRoot 'native/bridge/Cargo.toml') --target $wearTarget --release

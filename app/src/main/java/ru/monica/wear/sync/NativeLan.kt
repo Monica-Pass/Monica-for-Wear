@@ -4,10 +4,17 @@ import androidx.annotation.Keep
 import org.json.JSONObject
 
 @Keep object NativeLan {
-    init { System.loadLibrary("monica_wear_sync") }
+    // Keep loading inside the request error boundary so a failed load cannot poison the class.
+    private val library = lazy { System.loadLibrary("monica_wear_sync") }
     @JvmStatic private external fun nativeRequest(request: String): String?
     fun request(value: JSONObject): JSONObject {
-        val envelope = JSONObject(nativeRequest(value.toString()) ?: throw SyncException("native_unavailable"))
+        val response = try {
+            library.value
+            nativeRequest(value.toString())
+        } catch (error: UnsatisfiedLinkError) {
+            throw SyncException("native_unavailable").apply { initCause(error) }
+        }
+        val envelope = JSONObject(response ?: throw SyncException("native_unavailable"))
         if (!envelope.optBoolean("ok")) throw SyncException(envelope.optString("error", "sync_failed"))
         return envelope.getJSONObject("data")
     }

@@ -1,0 +1,3 @@
+<resources>
+    <string name="sync_native_unavailable">无法加载 Wi-Fi 同步组件。请使用最新版通用安装包（universal）更新 Monica Wear。</string>
+</resources>
