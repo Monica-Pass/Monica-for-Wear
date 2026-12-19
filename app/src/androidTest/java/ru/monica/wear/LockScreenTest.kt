@@ -1,8 +1,11 @@
 package ru.monica.wear
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -24,6 +27,15 @@ class LockScreenTest {
     private lateinit var previousLocale: Locale
     @Before fun prepare() { previousLocale=Locale.getDefault(); Locale.setDefault(Locale.SIMPLIFIED_CHINESE) }
     @After fun finish() { Locale.setDefault(previousLocale) }
+    private fun localizedScreen(content: @Composable () -> Unit) {
+        val config = Configuration(context.resources.configuration).apply { setLocale(Locale.getDefault()) }
+        val localized = context.createConfigurationContext(config)
+        rule.setContent {
+            CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides config) {
+                MaterialTheme { AppScaffold { content() } }
+            }
+        }
+    }
     private fun mount(secure: Boolean=true,busy: Boolean=false,error: Boolean=false) {
         rule.setContent { MaterialTheme { AppScaffold { LockScreen(secure,if(busy)UnlockPhase.Verifying else if(error)UnlockPhase.ReadFailed else UnlockPhase.Idle,{}, {}) } } }
     }
@@ -74,8 +86,11 @@ class LockScreenTest {
     @Test fun setupHasOneWorkingActionAndUpdatesWhenDeviceBecomesSecure() {
         var secure by mutableStateOf(false)
         var unlocks=0; var setups=0
-        rule.setContent { MaterialTheme { AppScaffold { LockScreen(secure,UnlockPhase.Idle,{unlocks++},{setups++}) } } }
+        localizedScreen { LockScreen(secure,UnlockPhase.Idle,{unlocks++},{setups++}) }
         capture("setup")
+        rule.onNodeWithTag("lock-guidance").assertTextEquals("设置 PIN 或图案")
+        if (context.resources.configuration.fontScale > 1.1f) rule.onRoot().performTouchInput { swipeUp() }
+        assertTextFitsCircle("lock-guidance")
         rule.onNodeWithTag("lock-action").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(1,setups); assertEquals(0,unlocks); secure=true }
         rule.onNodeWithTag("lock-status").assertTextEquals("应用已锁定")
@@ -114,11 +129,25 @@ class LockScreenTest {
         capture("opening")
     }
     @Test fun verificationFailureIsDifferentFromADataReadFailure() {
-        rule.setContent { MaterialTheme { AppScaffold { LockScreen(true,UnlockPhase.VerificationFailed,{}, {}) } } }
+        localizedScreen { LockScreen(true,UnlockPhase.VerificationFailed,{}, {}) }
         rule.onNodeWithTag("lock-status").assertTextEquals("验证未完成")
+        rule.onNodeWithTag("lock-method",useUnmergedTree=true).assertTextEquals("系统锁异常")
         rule.onNodeWithTag("lock-guidance").assertDoesNotExist()
         rule.onNodeWithTag("lock-action").performScrollTo().assertIsEnabled()
+        assertTextFitsCircle("lock-method")
         capture("verification-failed")
+    }
+    @Test fun englishSetupAndVerificationFailureFitTheRoundScreen() {
+        Locale.setDefault(Locale.ENGLISH)
+        var secure by mutableStateOf(false)
+        localizedScreen { LockScreen(secure, if (secure) UnlockPhase.VerificationFailed else UnlockPhase.Idle, {}, {}) }
+        if (context.resources.configuration.fontScale > 1.1f) rule.onRoot().performTouchInput { swipeUp() }
+        rule.onNodeWithTag("lock-guidance").assertTextEquals("Set a PIN or pattern")
+        assertTextFitsCircle("lock-guidance")
+        rule.runOnIdle { secure = true }
+        rule.onNodeWithTag("lock-action").performScrollTo()
+        rule.onNodeWithTag("lock-method", useUnmergedTree = true).assertTextEquals("Lock unavailable")
+        assertTextFitsCircle("lock-method")
     }
     @Test fun englishEntryStaysReadable() {
         Locale.setDefault(Locale.ENGLISH)

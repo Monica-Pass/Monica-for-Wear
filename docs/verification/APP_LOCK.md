@@ -21,3 +21,12 @@
 - 验证日志：`.local/unlock-device-final.log`、`.local/unlock-large-font.log`、`.local/unlock-final-build.log`。运行截图只保存在 `docs/design/device/verification/lock-*.png`，不入库。
 
 真实 Android 到物理手表 WiFi 联调、真实 Steam 账号在线操作和真机辅助功能清单继续按 `ACCEPTANCE.md` 执行。
+
+## 2026-12-19 手表系统锁兼容性复查
+
+- 反馈中的“验证未完成”对应系统凭据验证抛出异常。原版在 Wear OS 6 模拟器上可以启动系统 PIN 页，反馈设备的具体异常仍需真机确认。
+- 应用声明设备凭据确认操作的包可见性。原系统确认页无法创建或启动时，改用仅允许 `DEVICE_CREDENTIAL` 的系统 `BiometricPrompt`。用户取消后等待手动重试。请求超时或应用重新锁定时，旧请求的结果失效。
+- MuMu 和公共 API 32 AVD 都是手机系统，缺少 Wear OS 系统设置与圆屏环境。本次使用 Wear OS 6 API 36、x86_64、384 × 384、320 dpi 的圆屏模拟器。正式入口实测冷启动弹出 PIN 页，取消后可重试，系统确认后进入验证码页，退到首页再返回会重新验证。移除测试锁后，“设置锁”可打开系统设置。
+- 另用临时设备测试模拟原确认页不可用，调用生产代码中的备用接口。模拟器实际弹出系统凭据界面，输入测试 PIN 后收到设备凭据验证成功的结果。
+- Debug 与设备测试包构建、Release Kotlin 编译通过，复用已有原生库。101 项 JVM 测试通过。`LockScreenTest` 在默认与 1.3 倍字号下各通过 9 项，覆盖中英文提示、圆屏边界和重新验证。大字号下可滚动查看设置说明。
+- `lintDebug` 报告 66 个错误，涉及 `local.properties` 路径转义、Steam 登录资源翻译及两处 Steam 界面代码。

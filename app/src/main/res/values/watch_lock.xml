@@ -1,0 +1,5 @@
+<resources>
+    <string name="watch_verify_lock">Verify your device lock to continue</string>
+    <string name="watch_lock_setup">Set a PIN or pattern</string>
+    <string name="watch_lock_unavailable">Lock unavailable</string>
+</resources>

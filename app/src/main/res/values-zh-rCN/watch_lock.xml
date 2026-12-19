@@ -1,0 +1,5 @@
+<resources>
+    <string name="watch_verify_lock">验证设备锁以继续</string>
+    <string name="watch_lock_setup">设置 PIN 或图案</string>
+    <string name="watch_lock_unavailable">系统锁异常</string>
+</resources>

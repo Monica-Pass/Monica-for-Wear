@@ -12,16 +12,20 @@ import android.os.Looper
 
 class MonicaApplication : Application(), DefaultLifecycleObserver {
     private val handler=Handler(Looper.getMainLooper())
-    private val credentialTimeout=Runnable { credentialActive=false; lock() }
-    var credentialActive=false
-        set(value) { field=value; handler.removeCallbacks(credentialTimeout); if(value) handler.postDelayed(credentialTimeout,120_000) }
+    private val credentialTimeout = Runnable { lock() }
+    internal var credential: WatchCredential? = null
+        set(value) {
+            field = value
+            handler.removeCallbacks(credentialTimeout)
+            if (value != null) handler.postDelayed(credentialTimeout, 120_000)
+        }
     private var documentActive=false
     private val documentTimeout=Runnable { documentActive=false; lock() }
     private val graceLockRunnable=Runnable { lock() }
     fun beginDocumentInteraction() { documentActive=true; handler.removeCallbacks(documentTimeout); handler.postDelayed(documentTimeout,120_000) }
     fun endDocumentInteraction() { documentActive=false; handler.removeCallbacks(documentTimeout) }
     private fun scheduleOrLock() {
-        if(credentialActive || documentActive) return
+        if(credential != null || documentActive) return
         val graceSeconds=(repository.state.value?.autoLockSeconds ?: 0).coerceIn(0,300)
         handler.removeCallbacks(graceLockRunnable)
         if(graceSeconds<=0) lock()
@@ -45,5 +49,13 @@ class MonicaApplication : Application(), DefaultLifecycleObserver {
         if(getSystemService(KeyguardManager::class.java).isDeviceLocked) lock()
     }
     override fun onStop(owner: LifecycleOwner) { scheduleOrLock() }
-    fun lock() { handler.removeCallbacks(graceLockRunnable); credentialActive=false; endDocumentInteraction(); sync.cancel(); repository.clearMemory() }
+    fun lock() {
+        handler.removeCallbacks(graceLockRunnable)
+        val pending = credential
+        credential = null
+        pending?.finish(false)
+        endDocumentInteraction()
+        sync.cancel()
+        repository.clearMemory()
+    }
 }

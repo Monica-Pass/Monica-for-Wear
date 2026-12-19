@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,6 +44,7 @@ import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material3.*
+import ru.monica.wear.R
 
 /** No account metadata is needed until the system credential has opened the vault. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -78,11 +80,12 @@ fun LockScreen(
         phase == UnlockPhase.Opening -> words("读取数据", "Reading data")
         !deviceSecure -> words("系统设置", "Settings")
         phase == UnlockPhase.Cancelled -> words("验证已取消", "Canceled")
+        phase == UnlockPhase.VerificationFailed -> stringResource(R.string.watch_lock_unavailable)
         else -> words("手表系统锁", "Watch lock")
     }
 
     val animEnabled = ValueAnimator.areAnimatorsEnabled()
-    val emblemRotation: Float = if (animEnabled && !unlocking) {
+    val emblemRotation: Float = if (deviceSecure && animEnabled && !unlocking) {
         val transition = rememberInfiniteTransition(label = "lock-dial-spin")
         val angle by transition.animateFloat(
             initialValue = 0f,
@@ -112,7 +115,9 @@ fun LockScreen(
                     .rotaryScrollable(RotaryScrollableDefaults.behavior(scrollableState = scroll), remember { FocusRequester() })
                     .verticalScroll(scroll)
                     .heightIn(min = viewportHeight)
-                    .padding(horizontal = 22.dp, vertical = if (largeText || readError) 22.dp else 14.dp),
+                    .padding(horizontal = 22.dp)
+                    .padding(top = if (largeText || readError) 22.dp else 14.dp,
+                        bottom = if (largeText || readError || !deviceSecure) 22.dp else 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -126,11 +131,11 @@ fun LockScreen(
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(if (largeText) 2.dp else 4.dp))
+                if (deviceSecure) Spacer(Modifier.height(if (largeText) 2.dp else 4.dp))
 
                 // Rotating M3E scalloped lock emblem + mini Pentagon shield badge.
                 val emblemSize = if (largeText) 28.dp else 38.dp
-                Box(
+                if (deviceSecure) Box(
                     Modifier.size(emblemSize).testTag("lock-emblem").clearAndSetSemantics {},
                     contentAlignment = Alignment.Center,
                 ) {
@@ -242,14 +247,15 @@ fun LockScreen(
                 )
 
                 if (!deviceSecure || readError) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(if (deviceSecure) 10.dp else 4.dp))
                     Text(
                         if (!deviceSecure) {
-                            words("在系统设置中创建 PIN 或图案，再返回解锁。", "Create a PIN or pattern in Settings, then return to unlock.")
+                            stringResource(R.string.watch_lock_setup)
                         } else {
                             words("原始文件已保留。请检查设备密钥或恢复备份。", "Your original file is preserved. Check device keys or restore a backup.")
                         },
-                        Modifier.fillMaxWidth().testTag("lock-guidance"),
+                        (if (deviceSecure) Modifier.fillMaxWidth() else Modifier.widthIn(max = viewportHeight * 0.58f))
+                            .testTag("lock-guidance"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

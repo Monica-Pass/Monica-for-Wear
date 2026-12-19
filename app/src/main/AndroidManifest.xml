@@ -5,6 +5,13 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <queries>
+        <!-- KeyguardManager looks up the system settings package on the caller's behalf. -->
+        <intent>
+            <action android:name="android.app.action.CONFIRM_DEVICE_CREDENTIAL" />
+        </intent>
+    </queries>
     <application android:name=".MonicaApplication" android:theme="@style/Theme.MonicaWear" android:label="Monica Wear" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="false" android:supportsRtl="true" android:usesCleartextTraffic="false">
         <meta-data android:name="com.google.android.wearable.standalone" android:value="true" />
         <activity android:name=".ui.WatchInputActivity" android:exported="false" />

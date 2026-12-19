@@ -3,32 +3,58 @@ package ru.monica.wear
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Intent
+import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import android.hardware.biometrics.BiometricPrompt
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.provider.Settings
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import java.util.UUID
 import ru.monica.wear.ui.*
 import androidx.wear.compose.material3.*
 
 class MainActivity : ComponentActivity() {
     private var deviceSecure by mutableStateOf(false)
-    private var credential: CompletableDeferred<Boolean>?=null
-    private val credentialLauncher=registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> credential?.complete(result.resultCode==Activity.RESULT_OK); credential=null }
+    @Suppress("DEPRECATION") // Wear settings can provide a PIN screen even without BiometricPrompt support.
     private suspend fun verify(): Boolean {
-        val keyguard=getSystemService(KeyguardManager::class.java)
-        if(!keyguard.isDeviceSecure) return false
-        val request=keyguard.createConfirmDeviceCredentialIntent("Monica Wear",words("验证设备锁以继续","Verify your device lock to continue")) ?: return false
-        val pending=CompletableDeferred<Boolean>(); credential=pending
-        val app=application as MonicaApplication
-        app.credentialActive=true
-        try { credentialLauncher.launch(request); return pending.await() }
-        finally { app.credentialActive=false }
+        val app = application as MonicaApplication
+        if (app.credential != null) return false
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val pending = WatchCredential()
+        // A late activity result must never complete a subsequent attempt.
+        val launcher = activityResultRegistry.register(
+            UUID.randomUUID().toString(), ActivityResultContracts.StartActivityForResult()
+        ) { pending.finish(it.resultCode == Activity.RESULT_OK) }
+        val signal = CancellationSignal()
+        val description = getString(R.string.watch_verify_lock)
+        app.credential = pending
+        try {
+            val accepted = pending.verify(
+                isSecure = { keyguard.isDeviceSecure },
+                launchConfirmation = {
+                    val request = keyguard.createConfirmDeviceCredentialIntent("Monica Wear", description)
+                    if (request != null) launcher.launch(request)
+                    request != null
+                },
+                launchPrompt = { cause ->
+                    val reason = cause?.javaClass?.simpleName ?: "missing intent"
+                    Log.w("WatchCredential", "System confirmation unavailable ($reason), requesting device credential")
+                    requestCredentialPrompt(pending, signal)
+                },
+            )
+            return accepted && app.credential === pending && !keyguard.isDeviceLocked
+        } finally {
+            if (app.credential === pending) app.credential = null
+            launcher.unregister()
+            signal.cancel()
+        }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,5 +92,28 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         deviceSecure=getSystemService(KeyguardManager::class.java).isDeviceSecure
     }
-    override fun onDestroy() { credential?.cancel(); super.onDestroy() }
+}
+
+internal fun Activity.requestCredentialPrompt(pending: WatchCredential, signal: CancellationSignal) {
+    val prompt = BiometricPrompt.Builder(this)
+        .setTitle("Monica Wear")
+        .setDescription(getString(R.string.watch_verify_lock))
+        .setAllowedAuthenticators(DEVICE_CREDENTIAL)
+        .build()
+    prompt.authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+            pending.finish(result.authenticationType == BiometricPrompt.AUTHENTICATION_RESULT_TYPE_DEVICE_CREDENTIAL)
+        }
+
+        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+            when (errorCode) {
+                BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
+                BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED -> pending.finish(false)
+                else -> {
+                    Log.w("WatchCredential", "Device credential error $errorCode")
+                    pending.fail(errorCode)
+                }
+            }
+        }
+    })
 }
